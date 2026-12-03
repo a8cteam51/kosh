@@ -183,6 +183,30 @@ test("a fresh functional run whose browser wasn't held to the site is refused, a
   assert.ok(!fs.existsSync(path.join(box.reportsDir, 'data', 'archive')), output);
 });
 
+for (const type of ['shop', 'accessibility', 'aeo']) {
+  test(`a fresh ${type} run whose browser wasn't held to the site is refused, as performance's is`, (t) => {
+    const box = sandbox(t);
+    writeCapture(box, SESSION, CAPTURE.filter((entry) => entry !== WALL));
+
+    const { status, output } = run(box, WRAPPER, [write(box, `kosh-reports/data/qa-report-${type}.json`, report())]);
+
+    assert.notEqual(status, 0, output);
+    assert.match(output, /This run's browser wasn't held to example\.com: the gate check has to be its own browser_evaluate call/);
+    assert.ok(!fs.existsSync(path.join(box.reportsDir, 'data', 'archive')), output);
+  });
+}
+
+test('an accessibility run whose browser was held to the site renders with heldTo', (t) => {
+  const box = sandbox(t);
+  writeCapture(box, SESSION);
+
+  const { status, output } = run(box, WRAPPER, [write(box, 'kosh-reports/data/qa-report-accessibility.json', report())]);
+
+  assert.equal(status, 0, output);
+  const saved = JSON.parse(fs.readFileSync(path.join(box.reportsDir, 'data', 'archive', 'WRAPPER_FIXTURE_ACCESSIBILITY_QA_REPORT_2026-01-01.json'), 'utf8'));
+  assert.equal(saved.provenance.heldTo, 'example.com');
+});
+
 test("a functional report takes its session's link checks, numbers its findings, and leaves no checks for the next run", (t) => {
   const box = sandbox(t);
   const json = write(box, SKILL_OUTPUT, report((r) => { r.issues.high = [{ category: 'Links', issue: 'x', impact: 'y', fix: 'z', device: 'both', pages: ['https://example.com/'] }]; }));
@@ -577,7 +601,7 @@ test("a performance run whose browser wasn't held to its site while it measured 
 
   const refused = run(box, WRAPPER, [json]);
   assert.notEqual(refused.status, 0, refused.output);
-  assert.match(refused.output, /This run's browser wasn't held to example\.com while it measured: the gate check \(`__kosh\.gate`\) has to come back with both fields null on the first page.*Close the browser with browser_close and run the skill again/);
+  assert.match(refused.output, /This run's browser wasn't held to example\.com: the gate check has to be its own browser_evaluate call, `\(\) => __kosh\.gate\("<url>"\)`, and come back with both fields null on the first page.*Close the browser with browser_close and run the skill again/);
   assert.ok(!fs.existsSync(archivedPerformance(box)), 'the report was archived');
   assert.equal(JSON.parse(fs.readFileSync(json, 'utf8')).provenance.heldTo, undefined);
 
