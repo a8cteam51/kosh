@@ -188,10 +188,12 @@ for (const type of ['shop', 'accessibility', 'aeo']) {
     const box = sandbox(t);
     writeCapture(box, SESSION, CAPTURE.filter((entry) => entry !== WALL));
 
-    const { status, output } = run(box, WRAPPER, [write(box, `kosh-reports/data/qa-report-${type}.json`, report())]);
+    const json = write(box, `kosh-reports/data/qa-report-${type}.json`, report((r) => { if (type === 'aeo') r.mode = 'aeo'; }));
+    const { status, output } = run(box, WRAPPER, [json]);
 
+    assert.match(output, new RegExp(`Test type: --${type}\\b`));
     assert.notEqual(status, 0, output);
-    assert.match(output, /This run's browser wasn't held to example\.com: the gate check has to be its own browser_evaluate call/);
+    assert.match(output, /This run's browser wasn't held to example\.com: the gate check has to be its own browser_evaluate call, `\(\) => __kosh\.gate\("https:\/\/example\.com\/"\)`/);
     assert.ok(!fs.existsSync(path.join(box.reportsDir, 'data', 'archive')), output);
   });
 }
@@ -601,7 +603,7 @@ test("a performance run whose browser wasn't held to its site while it measured 
 
   const refused = run(box, WRAPPER, [json]);
   assert.notEqual(refused.status, 0, refused.output);
-  assert.match(refused.output, /This run's browser wasn't held to example\.com: the gate check has to be its own browser_evaluate call, `\(\) => __kosh\.gate\("<url>"\)`, and come back with both fields null on the first page.*Close the browser with browser_close and run the skill again/);
+  assert.match(refused.output, /This run's browser wasn't held to example\.com: the gate check has to be its own browser_evaluate call, `\(\) => __kosh\.gate\("https:\/\/example\.com\/"\)`, and come back with both fields null on the first page.*Close the browser with browser_close and run the skill again/);
   assert.ok(!fs.existsSync(archivedPerformance(box)), 'the report was archived');
   assert.equal(JSON.parse(fs.readFileSync(json, 'utf8')).provenance.heldTo, undefined);
 

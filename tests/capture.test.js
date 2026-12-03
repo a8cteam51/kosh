@@ -759,6 +759,19 @@ test("the off-host wall is the browser's: a tab or popup in it shares it, the fi
   assert.deepStrictEqual(ofType(box.entries(), 'wall').map((entry) => entry.host), ['example.com']);
 });
 
+test('a later gate check for the host a browser is already held to writes the wall row again, for the next run in that browser', async (t) => {
+  const box = sandbox(t);
+  const tab = await walledTab();
+  await navigate(tab.page, 'https://example.com/');
+  await tab.browserEvaluate('() => __kosh.gate("https://example.com/")');
+  await navigate(tab.page, 'https://www.example.com/');
+  await tab.browserEvaluate('() => __kosh.gate("https://www.example.com/")');
+  await tab.paused('other', 'https://other.example.net/');
+
+  assert.deepStrictEqual(ofType(box.entries(), 'wall').map((entry) => entry.host), ['example.com', 'www.example.com']);
+  assert.deepStrictEqual(tab.answers(), ['other blocked']);
+});
+
 test("behind the off-host wall, the model's own request to another host is refused at every hop, and the site's isn't", async (t) => {
   sandbox(t);
   const tab = await walledTab();

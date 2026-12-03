@@ -68,7 +68,7 @@ const visitCount = (entries) => entries.filter((entry) => entry.type === 'visit'
 // Only a fresh run is refused: an archive from before the wall re-renders without one.
 const refuseUnheld = (report, entries) => {
   if (!visitCount(entries) || report.provenance?.heldTo) return;
-  console.error(`✗ This run's browser wasn't held to ${host(report.url)}: the gate check has to be its own browser_evaluate call, \`() => __kosh.gate("<url>")\`, and come back with both fields null on the first page, before any other is loaded, or nothing keeps the browser on the site. Close the browser with browser_close and run the skill again from the start.`);
+  console.error(`✗ This run's browser wasn't held to ${host(report.url)}: the gate check has to be its own browser_evaluate call, \`() => __kosh.gate(${JSON.stringify(report.url)})\`, and come back with both fields null on the first page, before any other is loaded, or nothing keeps the browser on the site. Close the browser with browser_close and run the skill again from the start.`);
   process.exitCode = 1;
 };
 const archiveText = (entries) => entries.map((entry) => JSON.stringify(entry)).join('\n') + '\n';
