@@ -198,6 +198,16 @@ for (const type of ['shop', 'accessibility', 'aeo']) {
   });
 }
 
+test("a run whose capture has no visits on the report's host renders, but warns that it carries no heldTo", (t) => {
+  const box = sandbox(t);
+  writeCapture(box, SESSION, [{ type: 'visit', visit: 'a-1', browser: 'run', url: 'https://other.example.org/' }, { type: 'wall', browser: 'run', host: 'other.example.org' }]);
+
+  const { status, output } = run(box, WRAPPER, [write(box, 'kosh-reports/data/qa-report-accessibility.json', report())]);
+
+  assert.equal(status, 0, output);
+  assert.match(output, /Warning: this session's page capture has no visits on example\.com, the report's url \(it has other\.example\.org\), so the report carries no heldTo/);
+});
+
 test('an accessibility run whose browser was held to the site renders with heldTo', (t) => {
   const box = sandbox(t);
   writeCapture(box, SESSION);

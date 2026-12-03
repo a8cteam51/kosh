@@ -252,6 +252,10 @@ const merge = async (reportPath, flags) => {
   if (!fs.existsSync(taken)) console.warn(missingCapture(captureFile()));
   const all = readEntries(taken);
   const entries = reportEntries(all, report.url);
+  if (!visitCount(entries) && visitCount(all)) {
+    const loaded = [...new Set(all.filter((entry) => entry.type === 'visit').map((entry) => host(entry.url)).filter(Boolean))].slice(0, 3);
+    console.warn(`Warning: this session's page capture has no visits on ${host(report.url)}, the report's url (it has ${loaded.join(', ') || 'none on the web'}), so the report carries no heldTo. If this run tested another site, set url to the one it loaded.`);
+  }
   // Required here because validate-report.js requires this file.
   const { isDateTime, typesFor } = require('./validate-report.js');
   // The model's own value is a placeholder or a guess.
