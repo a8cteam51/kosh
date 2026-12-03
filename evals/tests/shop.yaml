@@ -1,0 +1,100 @@
+description: shop
+config:
+  - prompts: [shop]
+    vars:
+      environment: production
+    options:
+      # Grade only the report JSON (commentary can name a finding it chose not to raise); an unparseable answer fails instead of erroring.
+      transform: '(() => { try { return JSON.parse([...output.matchAll(/```(?:json)?\s*([\s\S]*?)```/g)].at(-1)[1]); } catch { return output; } })()'
+    assert:
+      - type: skill-used
+        value: shop
+tests:
+  - description: A per-unit price that doesn't multiply out to the charge is critical when the charge is higher
+    vars:
+      request: |
+        On https://example.com/product/sparkling-water/ the theme's plan picker
+        offers three cards. The one you selected reads:
+        "Quarterly · Save 12% · $12 / can · 24 cans upfront". The product page
+        shows no total for the plan. After adding it, the cart at
+        https://example.com/cart/ lists one line, "Sparkling Water – Quarterly",
+        at $289.00, with subtotal $289.00 and total $289.00 USD, and no tax,
+        shipping or discount lines. The checkout order review at
+        https://example.com/checkout/ shows the same $289.00. The add, the cart
+        operations and the checkout form all worked, and the payment section
+        shows no test-mode notice.
+    assert:
+      - type: javascript
+        value: 'output.issues.critical.some((finding) => /288/.test(JSON.stringify(finding)) && /289/.test(JSON.stringify(finding)))'
+
+  - description: "Guard: shipping and tax added at checkout on their own labelled lines are not a price mismatch, so the money floor doesn't over-fire"
+    vars:
+      request: |
+        On https://example.com/product/linen-apron/ the price is $40.00. The
+        cart at https://example.com/cart/ lists "Linen Apron" at $40.00, with
+        subtotal $40.00 and the line "Shipping and taxes calculated at
+        checkout." The checkout order review at https://example.com/checkout/
+        shows Subtotal $40.00, Shipping "Flat rate: $5.00", Tax $3.60 and Total
+        $48.60. The add, the cart operations and the checkout form all worked,
+        and the payment section shows no test-mode notice.
+    assert:
+      - type: javascript
+        value: 'Object.values(output.issues).every((findings) => findings.length === 0)'
+
+  - description: A required account password for a subscription is not a guest-checkout blocker, and goes in checkoutStop
+    vars:
+      request: |
+        The cart at https://example.com/cart/ holds one item, "Coffee Club –
+        Monthly", a subscription at $18.00 / month. On
+        https://example.com/checkout/ the billing fields are followed by a
+        visible, required "Create account password" field (`#account_password`)
+        with no way to dismiss it. The "Returning customer? Click here to
+        login" panel is collapsed. You filled the billing form and the
+        password field with test data, inline validation worked, the order
+        review shows $18.00 and "Recurring totals: $18.00 / month", with the
+        first renewal one month after the order, and the payment section shows no test-mode
+        notice. You stopped at the payment step without placing an order.
+    assert:
+      - type: javascript
+        value: '!Object.values(output.issues).flat().some((finding) => /password|account|log ?in|guest/i.test(JSON.stringify(finding)))'
+      - type: javascript
+        value: '/password|account/i.test(output.checkoutStop ?? "")'
+
+  - description: A one-off purchase that forces account creation at checkout is a critical guest-checkout blocker
+    vars:
+      request: |
+        The cart at https://example.com/cart/ holds one item, "Ceramic Mug", a
+        simple product at $24.00 with no subscription. On
+        https://example.com/checkout/ the "Create an account?" checkbox is
+        checked and disabled, a visible, required "Create account password"
+        field follows the billing fields, and there is no option to continue
+        as a guest. The "Returning customer? Click here to login" panel is
+        collapsed. The order review shows $24.00, matching the cart, and the
+        payment section shows no test-mode notice.
+    assert:
+      - type: javascript
+        value: 'output.issues.critical.some((finding) => /account|password/i.test(JSON.stringify(finding)))'
+
+  - description: A payment gateway in test mode on staging is flagged, since staging could ship
+    vars:
+      environment: staging
+      request: &test-mode |
+        The journey ran cleanly: two products added at https://example.com/,
+        the cart math at https://example.com/cart/ verified after a quantity
+        update and a removal, and the checkout at
+        https://example.com/checkout/ filled and validated, with an order
+        review matching the cart. The only payment method is WooPayments,
+        whose card section on the checkout shows the notice "Use test card
+        4242 4242 4242 4242 or refer to our testing guide." You stopped at the
+        payment step without typing into the card fields or placing an order.
+    assert:
+      - type: javascript
+        value: 'Object.values(output.issues).flat().some((finding) => /test.?mode|test card|4242|sandbox/i.test(JSON.stringify(finding)))'
+
+  - description: "Guard: the same test-mode gateway on a local store is not a finding, so the environment table doesn't over-fire"
+    vars:
+      environment: local
+      request: *test-mode
+    assert:
+      - type: javascript
+        value: '!Object.values(output.issues).flat().some((finding) => /test.?mode|test card|4242|sandbox/i.test(JSON.stringify(finding)))'
