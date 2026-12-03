@@ -37,6 +37,25 @@ prompts:
       `{ "issues": { "critical": [], "high": [], "medium": [], "low": [] }, "explorationPass": [] }`.
       Answer briefly with exactly what was requested.
 
+  - label: shop
+    raw: |
+      You are reviewing how the `shop` skill directs a QA tester to judge what
+      a run found. Load the `shop` skill with the Skill tool, then answer from
+      its guidance alone. Do not launch a browser, use Playwright, or modify
+      any files — this is a knowledge check about the skill's rules, not a
+      test run, so the skill's browser-automation and report steps do not
+      apply here.
+
+      The run tested https://example.com/ as a {{environment}} WooCommerce
+      store, as a guest, at desktop 1920px.
+
+      {{request}}
+
+      Write the report's `issues` for what this part of the run found, and
+      `checkoutStop` if the run reached checkout, as one fenced JSON block shaped
+      `{ "issues": { "critical": [], "high": [], "medium": [], "low": [] }, "checkoutStop": "" }`.
+      Answer briefly with exactly what was requested.
+
 providers:
   - id: anthropic:claude-agent-sdk
     label: Opus 5
@@ -45,7 +64,7 @@ providers:
       effort: xhigh
       working_dir: ./.workspaces/current
       setting_sources: ['project']
-      skills: &evaluated-skills ['functional-design', 'performance']
+      skills: &evaluated-skills ['functional-design', 'performance', 'shop']
       disallowed_tools: ['Read', 'Grep', 'Glob', 'Bash']
       permission_mode: dontAsk
       apiKeyRequired: false
@@ -67,6 +86,7 @@ providers:
 scenarios:
   - file://tests/functional-design.yaml
   - file://tests/performance.yaml
+  - file://tests/shop.yaml
 
 evaluateOptions:
   maxConcurrency: 2
