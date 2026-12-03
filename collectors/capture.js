@@ -512,7 +512,9 @@ exports.default = async ({ page }) => {
     // The gate check's answer comes back through here, and the page is held only to the host it was asked about, so a page can't turn the wall on or point it at itself.
     const holdTo = (url, asked) => {
       const context = page.context();
-      if (walls.has(context) || !isWeb(url) || siteHost(url) !== siteHost(asked)) return;
+      if (!isWeb(url) || siteHost(url) !== siteHost(asked)) return;
+      // A later run in the same browser writes the row again: the earlier one was archived with that run's capture.
+      if (walls.has(context) && walls.get(context) !== siteHost(url)) return;
       walls.set(context, siteHost(url));
       write({ type: 'wall', ...(browser && { browser }), host: new URL(url).host });
     };

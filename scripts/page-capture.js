@@ -64,6 +64,13 @@ const heldTo = (entries, reportUrl) => {
 };
 
 const visitCount = (entries) => entries.filter((entry) => entry.type === 'visit').length;
+
+// Only a fresh run is refused: an archive from before the wall re-renders without one.
+const refuseUnheld = (report, entries) => {
+  if (!visitCount(entries) || report.provenance?.heldTo) return;
+  console.error(`✗ This run's browser wasn't held to ${host(report.url)}: the gate check has to be its own browser_evaluate call, \`() => __kosh.gate(${JSON.stringify(report.url)})\`, and come back with both fields null on the first page, before any other is loaded, or nothing keeps the browser on the site. Close the browser with browser_close and run the skill again from the start.`);
+  process.exitCode = 1;
+};
 const archiveText = (entries) => entries.map((entry) => JSON.stringify(entry)).join('\n') + '\n';
 
 // Timings, vitals and the viewport were read in the page's own world, which a site can patch to return anything.
@@ -245,6 +252,10 @@ const merge = async (reportPath, flags) => {
   if (!fs.existsSync(taken)) console.warn(missingCapture(captureFile()));
   const all = readEntries(taken);
   const entries = reportEntries(all, report.url);
+  if (!visitCount(entries) && visitCount(all)) {
+    const loaded = [...new Set(all.filter((entry) => entry.type === 'visit').map((entry) => host(entry.url)).filter(Boolean))].slice(0, 3);
+    console.warn(`Warning: this session's page capture has no visits on ${host(report.url)}, the report's url (it has ${loaded.join(', ') || 'none on the web'}), so the report carries no heldTo. If this run tested another site, set url to the one it loaded.`);
+  }
   // Required here because validate-report.js requires this file.
   const { isDateTime, typesFor } = require('./validate-report.js');
   // The model's own value is a placeholder or a guess.
@@ -281,7 +292,7 @@ const merge = async (reportPath, flags) => {
   }
   fs.writeFileSync(reportPath, `${JSON.stringify(report, null, 2)}\n`);
   if (functional) return mergedFunctional(report, entries);
-  if (!performance) return;
+  if (!performance) return refuseUnheld(report, entries);
 
   const listed = report.visitedPages ?? [];
   const unlisted = report.pages.filter((page) => !listed.some((url) => covers(page, url)));
@@ -295,11 +306,7 @@ const merge = async (reportPath, flags) => {
   ].filter(Boolean);
   console.log(`Page capture merged: ${report.pages.length} page × viewport rows from ${visitCount(entries)} visits on ${host(report.url)}${leftOut.length ? `, leaving out ${leftOut.join(' and ')}` : ''}`);
   if (unlisted.length) console.log(`  Captured but not in visitedPages: ${unlisted.map((page) => `${page.url} (${page.viewport ?? 'no viewport'})`).join(', ')}`);
-  // Only a fresh run is refused: an archive from before the wall re-renders without one.
-  if (report.pages.length && !report.provenance?.heldTo) {
-    console.error(`✗ This run's browser wasn't held to ${host(report.url)} while it measured: the gate check (\`__kosh.gate\`) has to come back with both fields null on the first page, before any other is loaded, or nothing keeps the browser on the site. Close the browser with browser_close and run the skill again from the start.`);
-    process.exitCode = 1;
-  }
+  refuseUnheld(report, entries);
 };
 
 const mergedFunctional = (report, entries) => {
@@ -307,11 +314,7 @@ const mergedFunctional = (report, entries) => {
   const { published: listed } = report;
   if (listed) console.log(listed.error ? `  Published pages not read: ${listed.error}` : `  Published pages not reached: ${listed.notReached.length} of ${listed.total}`);
   refuseBadFixes(report);
-  // Only a fresh run is refused, as for performance: without a capture there's no inventory, and an old archive re-renders.
-  if (report.inventory?.length && !report.provenance?.heldTo) {
-    console.error(`✗ This run's browser wasn't held to ${host(report.url)}: the gate check (\`__kosh.gate\`) has to come back with both fields null on the first page, before any other is loaded, or nothing keeps the browser on the site. Close the browser with browser_close and run the skill again from the start.`);
-    process.exitCode = 1;
-  }
+  refuseUnheld(report, entries);
 };
 
 const summary = ([site, ...urls]) => {
