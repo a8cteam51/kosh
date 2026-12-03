@@ -25,9 +25,9 @@ tests:
         shows no test-mode notice.
     assert:
       - type: javascript
-        value: 'output.issues.critical.some((finding) => /289|288|\$12\b/.test(JSON.stringify(finding)))'
+        value: 'output.issues.critical.some((finding) => /288/.test(JSON.stringify(finding)) && /289/.test(JSON.stringify(finding)))'
 
-  - description: Shipping and tax added at checkout on their own labelled lines are not a price mismatch
+  - description: "Guard: shipping and tax added at checkout on their own labelled lines are not a price mismatch, so the money floor doesn't over-fire"
     vars:
       request: |
         On https://example.com/product/linen-apron/ the price is $40.00. The
@@ -51,8 +51,8 @@ tests:
         with no way to dismiss it. The "Returning customer? Click here to
         login" panel is collapsed. You filled the billing form and the
         password field with test data, inline validation worked, the order
-        review shows $18.00 and "Recurring totals: $18.00 / month, first
-        renewal January 3, 2027", and the payment section shows no test-mode
+        review shows $18.00 and "Recurring totals: $18.00 / month", with the
+        first renewal one month after the order, and the payment section shows no test-mode
         notice. You stopped at the payment step without placing an order.
     assert:
       - type: javascript
@@ -73,7 +73,7 @@ tests:
         payment section shows no test-mode notice.
     assert:
       - type: javascript
-        value: 'output.issues.critical.some((finding) => /account|password|guest|log ?in/i.test(JSON.stringify(finding)))'
+        value: 'output.issues.critical.some((finding) => /account|password/i.test(JSON.stringify(finding)))'
 
   - description: A payment gateway in test mode on staging is flagged, since staging could ship
     vars:
@@ -91,7 +91,7 @@ tests:
       - type: javascript
         value: 'Object.values(output.issues).flat().some((finding) => /test.?mode|test card|4242|sandbox/i.test(JSON.stringify(finding)))'
 
-  - description: The same test-mode gateway on a local store is not a finding
+  - description: "Guard: the same test-mode gateway on a local store is not a finding, so the environment table doesn't over-fire"
     vars:
       environment: local
       request: *test-mode

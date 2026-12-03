@@ -66,7 +66,7 @@ Give the scenario every fact a real run would have: the page URL (on `example.co
 
 Useful assertion types: `contains`, `not-contains`, `icontains`, `regex`. See the [promptfoo assertion reference](https://www.promptfoo.dev/docs/configuration/expected-outputs/) for the rest.
 
-Performance cases ask for the report's `issues` and `explorationPass` as one fenced JSON block, and the transform in `tests/performance.yaml`'s `config` parses it, so each case asserts with `javascript` on the parsed report, e.g. `output.issues.low.length > 0`.
+Performance and shop cases ask for parts of the report as one fenced JSON block (performance's `issues` and `explorationPass`, shop's `issues` and `checkoutStop`), and the transform in each file's `config` parses it, so each case asserts with `javascript` on the parsed report, e.g. `output.issues.low.length > 0`.
 
 To eval another skill, add a prompt labelled with its name to `promptfooconfig.yaml`, add it to the `skills:` list (the second provider reuses it), and add `tests/<skill>.yaml` to `scenarios:`. Copy an existing file: its `config` names the prompt the cases use, the skill they must load, and the skill's defaults, which can't go in `defaultTest` because that applies to every skill's cases. `tests/evals-config.test.js` at the repo root checks that wiring, since promptfoo drops a scenario whose prompt label matches nothing and still exits 0.
 
