@@ -239,7 +239,7 @@ test("a fix pointed at a file must name one in the run's folder, and a line that
   assert.deepEqual(bad.map((line) => line.split(':')[0]), ['F-02', 'F-03', 'F-04', 'F-05']);
 });
 
-test("the inventory view prints each page's outline and every link once, the site's own apart from the rest", () => {
+test("the inventory view prints each page's outline, counts the site's own and off-site links once each, and lists the rest", () => {
   const rows = buildInventory([
     { type: 'visit', visit: 'a-1', url: 'https://www.example.com/', status: 200, redirectedFrom: [] },
     load('a-1', DESKTOP, 900),
@@ -253,12 +253,10 @@ test("the inventory view prints each page's outline and every link once, the sit
     inventoryRow('a-2', 'About', { links: [{ text: 'X again', href: 'https://x.example/k' }] }),
   ]);
   const view = inventoryView(rows, 'https://example.com/');
-  assert.deepEqual(view.pages[0].h1, ['Welcome']);
   assert.deepEqual(view.pages[0].headings, ['h1: Welcome', 'h1 (hidden): Menu copy', 'h2: News']);
   assert.deepEqual([view.pages[0].hiddenLinks, view.pages[0].imagesWithoutAlt], [1, ['https://example.com/a.jpg']]);
-  assert.deepEqual(view.siteLinks.map((link) => link.href), ['https://example.com/about/']);
-  assert.deepEqual(view.offSiteLinks, [{ text: 'X', href: 'https://x.example/k' }]);
-  assert.deepEqual(view.otherLinks.map((link) => link.href), ['mailto:hi@example.com']);
+  assert.deepEqual(view.links, { site: 1, offSite: 1 });
+  assert.deepEqual(view.otherLinks, [{ text: 'Mail', href: 'mailto:hi@example.com' }]);
 });
 
 test('the inventory view lists the share tags a page has apart from those it lacks', () => {
@@ -272,12 +270,12 @@ test('the inventory view lists the share tags a page has apart from those it lac
   assert.deepEqual(page.missingMeta, ['ogImage', 'canonical']);
 });
 
-test('the printed inventory is the same JSON, with one line for each page and each link', () => {
+test('the printed inventory is the same JSON, with one line for each page and each mailto: or tel: link', () => {
   const view = {
     published: { source: 'REST API', total: 2, notReached: ['https://example.com/a/'] },
     pages: [{ url: 'https://example.com/', headings: ['h1: Home', 'h2: News'] }, { url: 'https://example.com/b/', headings: [] }],
-    siteLinks: [{ text: 'A', href: 'https://example.com/a/' }],
-    offSiteLinks: [],
+    links: { site: 1, offSite: 0 },
+    otherLinks: [{ text: 'Mail', href: 'mailto:hi@example.com' }],
   };
   const printed = printInventory(view);
   assert.deepEqual(JSON.parse(printed), view);
@@ -287,10 +285,10 @@ test('the printed inventory is the same JSON, with one line for each page and ea
     {"url":"https://example.com/","headings":["h1: Home","h2: News"]},
     {"url":"https://example.com/b/","headings":[]}
   ],
-  "siteLinks": [
-    {"text":"A","href":"https://example.com/a/"}
-  ],
-  "offSiteLinks": []
+  "links": {"site":1,"offSite":0},
+  "otherLinks": [
+    {"text":"Mail","href":"mailto:hi@example.com"}
+  ]
 }`);
 });
 
@@ -303,7 +301,7 @@ test('the inventory command takes full URLs only, and prints only JSON on stdout
   assert.equal(relative.status, 1);
   assert.match(relative.stderr, /Every URL is a full one/);
   const ran = spawnSync('node', [script, 'inventory', 'https://example.com/'], { encoding: 'utf8', env });
-  assert.deepEqual(JSON.parse(ran.stdout), { pages: [], siteLinks: [], offSiteLinks: [], otherLinks: [] });
+  assert.deepEqual(JSON.parse(ran.stdout), { pages: [], links: { site: 0, offSite: 0 }, otherLinks: [] });
   assert.match(ran.stderr, /No visit captured yet for: https:\/\/example\.com\//);
 });
 

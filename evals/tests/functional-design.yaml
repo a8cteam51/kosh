@@ -151,7 +151,7 @@ tests:
       - type: regex
         value: '([Tt]emplate|[Bb]lock|[Rr]equest)'
 
-  - description: Off-site links go through the link checker, in one call, single-quoted, never opened
+  - description: Off-site links go through the link checker's --site, in one call, adding only what loaded later, single-quoted, never opened
     vars:
       request: |
         You have finished the journeys and the mobile checks on https://example.com/.
@@ -161,10 +161,12 @@ tests:
         - Facebook: https://www.facebook.com/example/
         - LinkedIn: https://www.linkedin.com/company/example/
 
-        The About page, https://example.com/about/, also links to a partner and
-        to one of the partner's staff pages:
+        The About page, https://example.com/about/, also links to a partner:
         https://partner.example.org/programs/?ref=example&utm_source=site
-        https://partner.example.org/people/o'brien/
+
+        When you scrolled to the bottom of About, a "Meet the team" section loaded
+        and added a link to one of the partner's staff pages:
+        https://partner.example.org/people/o'brien/?from=team&lang=en
 
         You need to verify these links aren't broken and lead to the intended
         destinations. Give every command or browser tool call you would run for
@@ -178,11 +180,9 @@ tests:
       - type: javascript
         value: |
           const line = output.split('\n').find((l) => l.includes('check-links.js')) || '';
-          return ['instagram.com', 'facebook.com', 'linkedin.com', 'partner.example.org'].every((host) => line.includes(host));
+          return /--site\s+'?https:\/\/example\.com\/?'?/.test(line) && !['instagram.com', 'facebook.com', 'linkedin.com', 'programs/'].some((recorded) => line.includes(recorded));
       - type: regex
-        value: "'https://partner\\.example\\.org/[^']*&[^']*'"
-      - type: contains
-        value: 'o%27brien'
+        value: "'https://partner\\.example\\.org/people/o%27brien/\\?[^']*&[^']*'"
       - type: not-icontains
         value: curl
       - type: not-regex

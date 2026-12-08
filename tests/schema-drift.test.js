@@ -46,6 +46,19 @@ test('performance skill report examples validate against the performance schema'
   }
 });
 
+// A run can't always read the schema, so the skill names these values itself.
+test('functional-design skill names exactly the categories and outcomes the functional schema allows', () => {
+  const text = fs.readFileSync(path.join(ROOT, 'skills', 'functional-design', 'SKILL.md'), 'utf8');
+  const schema = JSON.parse(fs.readFileSync(path.join(ROOT, 'schemas', 'qa-report-functional-schema.json'), 'utf8'));
+  const allowed = { category: schema.definitions.finding.properties.category.enum, outcome: schema.properties.explorationPass.items.properties.outcome.enum };
+  for (const [field, values] of Object.entries(allowed)) {
+    const [, after] = text.split(`\`${field}\` is one of`);
+    assert.ok(after, `the skill never says which values \`${field}\` takes`);
+    const named = [...after.split(';')[0].matchAll(/`([^`]+)`/g)].map((match) => match[1]);
+    assert.deepEqual(named, values, `\`${field}\``);
+  }
+});
+
 // inventory[], linkChecks[] and finding ids are the wrapper's to write, so the example leaves them out.
 test('functional-design skill report examples validate against the functional schema', () => {
   const examples = fences(path.join(ROOT, 'skills', 'functional-design', 'SKILL.md'), 'json').filter((f) => f.code.includes('"websiteName"'));
