@@ -214,6 +214,8 @@ for (const [name, input, options] of [
   ['run_command deleting captures by glob', agyCall('run_command', { CommandLine: 'rm kosh-reports/data/*.jsonl' })],
   ['run_command from a subfolder of workspacePaths', agyCall('run_command', { CommandLine: 'rm ../kosh-reports/data/*.jsonl' }, { cwd: path.join(KOSH, 'scripts'), workspacePaths: [KOSH] }), { reports: null }],
   ['run_command with Cwd pointing into another project\'s kosh-reports/data', agyCall('run_command', { CommandLine: 'rm *.jsonl', Cwd: path.join(KOSH, 'kosh-reports/data') }, { cwd: ELSEWHERE, workspacePaths: [ELSEWHERE] }), { reports: null }],
+  ['write_file with JSON-string toolCall.args', agyCall('write_file', JSON.stringify({ Path: 'kosh-reports/data/capture.jsonl', Content: '{}' }))],
+  ['run_command with JSON-string toolCall.args', agyCall('run_command', JSON.stringify({ CommandLine: 'rm kosh-reports/data/capture.jsonl' }))],
 ]) {
   test(`the guard denies Antigravity ${name}`, () => {
     const { status, stdout, stderr } = guard(input, options);
@@ -240,19 +242,6 @@ for (const [name, input, options] of [
   });
 }
 
-test('guard-capture.js denies Antigravity calls even when toolCall.args is a JSON string', () => {
-  const { status, stdout, stderr } = spawnSync('node', [HOOK], {
-    input: JSON.stringify(agyCall('write_file', JSON.stringify({ Path: 'kosh-reports/data/capture.jsonl', Content: '{}' }))),
-    encoding: 'utf8',
-    cwd: ROOT,
-  });
-  assert.strictEqual(status, 0, stderr);
-  assert.strictEqual(stderr, '');
-  const decision = JSON.parse(stdout);
-  assert.strictEqual(decision.decision, 'deny');
-  assert.match(decision.reason, /written only by the browser/);
-});
-
 test('the root hooks.json runs the guard before every Antigravity write and shell tool', () => {
   const entries = require(path.join(ROOT, 'hooks.json'))['guard-capture']?.PreToolUse ?? [];
   const guarded = entries.filter((entry) => entry.hooks.some((hook) => hook.command === 'sh ./hooks/guard-capture.sh'));
@@ -265,15 +254,22 @@ test('without node, the guard denies an Antigravity call as JSON and allows unre
   const bin = withoutNode();
   t.after(() => fs.rmSync(bin, { recursive: true, force: true }));
   const run = (input) => spawnSync('/bin/sh', [WRAPPER], { input: JSON.stringify(input), encoding: 'utf8', cwd: KOSH, env: { PATH: bin } });
-  const blocked = run(agyCall('run_command', { CommandLine: 'rm kosh-reports/data/capture.jsonl' }));
-  assert.strictEqual(blocked.status, 0, blocked.stderr);
-  assert.strictEqual(blocked.stderr, '');
-  const decision = JSON.parse(blocked.stdout);
-  assert.strictEqual(decision.decision, 'deny');
-  assert.match(decision.reason, /needs node/);
+  for (const input of [
+    agyCall('run_command', { CommandLine: 'rm kosh-reports/data/capture.jsonl' }),
+    agyCall('write_file', JSON.stringify({ Path: 'kosh-reports/data/capture.jsonl', Content: '{}' })),
+    agyCall('run_command', JSON.stringify({ CommandLine: 'rm kosh-reports/data/capture.jsonl' })),
+  ]) {
+    const blocked = run(input);
+    assert.strictEqual(blocked.status, 0, blocked.stderr);
+    assert.strictEqual(blocked.stderr, '');
+    const decision = JSON.parse(blocked.stdout);
+    assert.strictEqual(decision.decision, 'deny');
+    assert.match(decision.reason, /needs node/);
+  }
   for (const input of [
     agyCall('run_command', { CommandLine: 'git status', Cwd: path.join(OTHER, 'kosh-reports/data/capture-links') }, { cwd: path.join(OTHER, 'kosh-reports/data/capture-links') }),
     agyCall('write_file', { Path: 'docs/notes.md', Content: '"CommandLine": "rm capture.jsonl"' }),
+    agyCall('write_file', { Path: 'docs/notes.md', Content: '"args": "rm capture.jsonl"' }),
   ]) {
     const allowed = run(input);
     assert.strictEqual(allowed.status, 0, allowed.stderr);
