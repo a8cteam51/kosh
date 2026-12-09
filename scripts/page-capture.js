@@ -327,34 +327,37 @@ const summary = ([site, ...urls]) => {
 
 const web = (href) => /^https?:/i.test(href);
 
-// What functional's checks read from the inventory, small enough to print: each page's outline, then every link once, the site's own apart from the rest.
-const inventoryView = (rows, site) => {
+// Every link the run saw once, the site's own apart from the rest.
+const linkGroups = (rows, site) => {
   const links = new Map();
+  for (const row of rows) for (const link of row.links ?? []) if (!links.has(link.href)) links.set(link.href, link.text);
+  const group = (test) => [...links].filter(([href]) => test(href)).map(([href, text]) => ({ text, href }));
+  return {
+    site: group((href) => web(href) && host(href) === host(site)),
+    offSite: group((href) => web(href) && host(href) !== host(site)),
+    other: group((href) => !web(href)),
+  };
+};
+
+// What functional's checks read, small enough for one tool result on a big blog: links are counts, and check-links.js --site reads the off-site ones.
+const inventoryView = (rows, site) => {
   const pages = rows.map((row) => {
-    for (const link of row.links ?? []) if (!links.has(link.href)) links.set(link.href, link.text);
     if (row.notRead) return { url: row.url, viewport: row.viewport, status: row.status, notRead: true };
-    const headings = row.headings ?? [];
     return {
       url: row.url,
       viewport: row.viewport,
       status: row.status,
       title: row.title,
       counts: row.counts,
-      h1: headings.filter((heading) => heading.tag === 'h1' && !heading.hidden).map((heading) => heading.text),
-      headings: headings.map((heading) => `${heading.tag}${heading.hidden ? ' (hidden)' : ''}: ${heading.text}`),
+      headings: (row.headings ?? []).map((heading) => `${heading.tag}${heading.hidden ? ' (hidden)' : ''}: ${heading.text}`),
       hiddenLinks: (row.links ?? []).filter((link) => link.hidden).length,
       imagesWithoutAlt: (row.images ?? []).filter((image) => image.alt === null).map((image) => image.src),
       meta: Object.fromEntries(Object.entries(row.meta ?? {}).filter(([, value]) => value !== null)),
       missingMeta: Object.keys(row.meta ?? {}).filter((tag) => row.meta[tag] === null),
     };
   });
-  const group = (test) => [...links].filter(([href]) => test(href)).map(([href, text]) => ({ text, href }));
-  return {
-    pages,
-    siteLinks: group((href) => web(href) && host(href) === host(site)),
-    offSiteLinks: group((href) => web(href) && host(href) !== host(site)),
-    otherLinks: group((href) => !web(href)),
-  };
+  const links = linkGroups(rows, site);
+  return { pages, links: { site: links.site.length, offSite: links.offSite.length }, otherLinks: links.other };
 };
 
 const PUBLISHED_TIMEOUT = 10000;
@@ -407,9 +410,17 @@ const printInventory = (view) => {
   return `{\n${Object.entries(view).map(([key, value]) => `  ${JSON.stringify(key)}: ${Array.isArray(value) ? rows(value) : JSON.stringify(value)}`).join(',\n')}\n}`;
 };
 
-const inventory = async ([site, ...urls]) => {
+const capturedRows = (site) => {
   const file = captureFile();
-  const rows = buildInventory(reportEntries([...readEntries(takenFile(file)), ...readEntries(file)], site));
+  return buildInventory(reportEntries([...readEntries(takenFile(file)), ...readEntries(file)], site));
+};
+const offSiteLinks = (site) => {
+  const rows = capturedRows(site);
+  return { visited: rows.length > 0, hrefs: linkGroups(rows, site).offSite.map((link) => link.href) };
+};
+
+const inventory = async ([site, ...urls]) => {
+  const rows = capturedRows(site);
   const view = inventoryView(rows, site);
   // Only a host the run's browser has loaded, since the model writes this command's arguments. First, since a run often reads only the top of this.
   const answer = rows.length ? { published: await published(site, rows), ...view } : view;
@@ -418,7 +429,7 @@ const inventory = async ([site, ...urls]) => {
   console.error(missing.length ? `No visit captured yet for: ${missing.join(', ')}` : 'Every page given has a captured visit.');
 };
 
-module.exports = { archiveText, badFileFixes, buildInventory, buildPages, host, inventoryView, numberFindings, printInventory, published, readEntries, readLinkChecks, reportEntries, take, takenFile, uncovered, visitCount };
+module.exports = { archiveText, badFileFixes, buildInventory, buildPages, host, inventoryView, numberFindings, offSiteLinks, printInventory, published, readEntries, readLinkChecks, reportEntries, take, takenFile, uncovered, visitCount };
 
 if (require.main === module) {
   const [command, ...args] = process.argv.slice(2);

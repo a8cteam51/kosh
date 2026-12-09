@@ -14,9 +14,9 @@ npm ci --prefix tests                                      # the same, for the t
 node --test "tests/*.test.js"                              # every test; CI runs the same line
 node scripts/generate-report.js tests/fixtures/performance-opus-5-5-2026-10-14.json --performance  # renderer only: validates, skips the stamp and the archive
 node scripts/page-capture.js summary https://example.com/ [<page>…]  # the rows a performance report's pages[] would get now
-node scripts/page-capture.js inventory https://example.com/ [<page>…]  # each page's outline, every link once and the published pages not reached, as functional-design reads them
+node scripts/page-capture.js inventory https://example.com/ [<page>…]  # each page's outline, link counts and the published pages not reached, as functional-design reads them
 node scripts/compare-runs.js kosh-reports/data/archive/<name>.json…  # one block of rows per archived performance run
-node scripts/check-links.js 'https://example.com/' ['<url>'…]         # each off-site link's status and final origin, never its page or path
+node scripts/check-links.js --site 'https://example.com/' ['<url>'…]  # each off-site link the capture recorded on the site (plus any given): its status and final origin, never its page or path
 ```
 
 `.github/workflows/ci.yml` runs both installs and the tests on every PR and on pushes to `trunk`, with no API calls. The promptfoo evals stay manual because they cost money.

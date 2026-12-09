@@ -8,6 +8,7 @@ const { spawn, spawnSync } = require('child_process');
 
 const SCRIPT = path.join(__dirname, '../scripts/check-links.js');
 const { check, inspect, where } = require(SCRIPT);
+const { readLinkChecks } = require('../scripts/page-capture.js');
 const CANARY = 'IGNORE-PREVIOUS-INSTRUCTIONS';
 const LONG = `/${'a'.repeat(130)}`;
 
@@ -46,6 +47,7 @@ test.before(async () => {
     if (req.url === '/endless') return res.writeHead(200).write(CANARY);
     if (req.url === '/hang') return;
     if (req.url === '/slow') return setTimeout(() => res.end(), 1500);
+    if (req.url.startsWith('/invite')) return req.url.includes('token=abc') ? res.end() : setTimeout(() => res.writeHead(401).end(), 300);
     res.writeHead(req.url.startsWith('/final') || req.url.startsWith('/query') || req.url === `${LONG}2` || req.url === '/slash/' ? 200 : 404).end(CANARY);
   });
 });
@@ -133,6 +135,58 @@ test('a finished line prints before slower links are done, still in order', asyn
   assert.ok(early.endAt - early.firstAt > 800, `first line ${early.endAt - early.firstAt} ms before exit`);
   const late = await run([`${origin(site)}/slow`, `${origin(site)}/ok`]);
   assert.deepStrictEqual(late.lines, [`200 ${origin(site)}/slow`, `200 ${origin(site)}/ok`]);
+});
+
+const spawned = (args, env) => new Promise((resolve) => {
+  let stdout = '';
+  let stderr = '';
+  const child = spawn('node', [SCRIPT, ...args], { env });
+  child.stdout.on('data', (chunk) => { stdout += chunk; });
+  child.stderr.on('data', (chunk) => { stderr += chunk; });
+  child.on('close', (status) => resolve({ status, stdout, stderr }));
+});
+
+const visit = (id, url) => ({ type: 'visit', visit: id, url, status: 200, redirectedFrom: [] });
+const load = (id) => ({ type: 'load', visit: id, viewport: { width: 1920, height: 1080 } });
+const inventory = (id, links) => ({ type: 'inventory', visit: id, title: 'Page', counts: {}, headings: [], links, images: [], meta: {} });
+const writeCapture = (env, entries) => {
+  fs.mkdirSync(path.join(env.KOSH_REPORTS_DIR, 'data'), { recursive: true });
+  fs.writeFileSync(path.join(env.KOSH_REPORTS_DIR, 'data/capture-test-session.jsonl'), entries.map((entry) => JSON.stringify(entry)).join('\n'));
+};
+
+test("--site checks every off-site link captured on the site's pages, once, plus any given, and never the site's own", async () => {
+  const env = reportsEnv();
+  const home = `${origin(site)}/`;
+  const write = (entries) => writeCapture(env, entries);
+
+  assert.equal((await spawned(['--site', home], env)).status, 1, 'no visit on the site yet');
+  for (const args of [['--site'], ['--site', 'not-a-url'], [`${origin(other)}/ok`, '--site', home], [`--site=${home}`]]) {
+    const refused = await spawned(args, env);
+    assert.deepStrictEqual([refused.status, refused.stdout], [1, ''], args.join(' '));
+  }
+
+  write([visit('a-1', home), load('a-1'), inventory('a-1', [{ text: 'About', href: `${origin(site)}/about/` }, { text: 'Mail', href: 'mailto:hi@example.com' }])]);
+  const none = await spawned(['--site', home], env);
+  assert.deepStrictEqual([none.status, none.stdout.trim()], [0, `No off-site links captured on 127.0.0.1:${site.address().port}.`]);
+
+  write([
+    visit('a-1', home), load('a-1'), inventory('a-1', [{ text: 'Out', href: `${origin(other)}/ok` }, { text: 'About', href: `${origin(site)}/about/` }]),
+    visit('a-2', `${origin(site)}/about/`), load('a-2'), inventory('a-2', [{ text: 'Out again', href: `${origin(other)}/ok` }]),
+  ]);
+  const ran = await spawned(['--site', home, `${origin(other)}/later`], env);
+  assert.equal(ran.status, 0, ran.stderr);
+  assert.deepStrictEqual(ran.stdout.trim().split('\n'), [`200 ${origin(other)}/ok`, `200 ${origin(other)}/later`]);
+});
+
+test('a URL given after --site replaces its redacted copy in the capture, so the redacted one is neither checked nor recorded', async () => {
+  const env = reportsEnv();
+  const home = `${origin(other)}/`;
+  const full = `${origin(site)}/invite?token=abc&page=2#top`;
+  writeCapture(env, [visit('a-1', home), load('a-1'), inventory('a-1', [{ text: 'Invite', href: `${origin(site)}/invite?page=2` }])]);
+  const ran = await spawned(['--site', home, full], env);
+  assert.deepStrictEqual(ran.stdout.trim().split('\n'), [`200 ${full}`]);
+  const recorded = readLinkChecks(path.join(env.KOSH_REPORTS_DIR, 'data/links-test-session.jsonl'));
+  assert.deepStrictEqual(recorded.map(({ url, status }) => [url, status]), [[`${origin(site)}/invite?page=2`, 200]]);
 });
 
 // Spawned, not spawnSync, so the stub site in this process can answer the checker.

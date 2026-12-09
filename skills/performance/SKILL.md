@@ -10,6 +10,7 @@ allowed-tools:
   - mcp__plugin_kosh_playwright__browser_resize
   - mcp__plugin_kosh_playwright__browser_click
   - mcp__plugin_kosh_playwright__browser_snapshot
+  - mcp__plugin_kosh_playwright__browser_find
   - mcp__plugin_kosh_playwright__browser_tabs
   - mcp__plugin_kosh_playwright__browser_navigate
   - mcp__plugin_kosh_playwright__browser_fill_form

@@ -1,4 +1,4 @@
-// Usage: node check-links.js '<url>'…   each off-site link's status and final origin, never its page or path
+// Usage: node check-links.js '<url>'… | --site '<site url>' ['<url>'…]   each off-site link's status and final origin, never its page or path; --site checks every off-site link captured on the site's pages, plus any given
 const fs = require('fs');
 const path = require('path');
 const { captureFile, makeReportsDir, redactUrl } = require('../collectors/capture.js');
@@ -52,9 +52,32 @@ const record = (result) => {
 module.exports = { check, inspect, where, recordFile };
 
 if (require.main === module) {
-  const urls = [...new Set(process.argv.slice(2))];
-  if (!urls.length) {
-    console.error("Usage: node check-links.js '<url>'…");
+  let args = process.argv.slice(2);
+  if (args[0] === '--site') {
+    // Required here, since page-capture.js requires this file at load.
+    const { host, offSiteLinks } = require('./page-capture.js');
+    const site = args[1];
+    if (!host(site)) {
+      console.error("Usage: node check-links.js --site '<site url>' ['<url>'…]");
+      process.exit(1);
+    }
+    const { visited, hrefs } = offSiteLinks(site);
+    if (!visited) {
+      console.error(`No visit captured yet for ${site}: load the site's pages in kosh's browser first.`);
+      process.exit(1);
+    }
+    const given = args.slice(2);
+    // A given URL stands in for its redacted copy in the capture, which would otherwise be checked too and recorded under the same URL.
+    const replaced = new Set(given.map((url) => redactUrl(url) || url));
+    args = [...hrefs.filter((href) => !replaced.has(href)), ...given];
+    if (!args.length) {
+      console.log(`No off-site links captured on ${host(site)}.`);
+      process.exit(0);
+    }
+  }
+  const urls = [...new Set(args)];
+  if (!urls.length || urls.some((url) => url.startsWith('--'))) {
+    console.error("Usage: node check-links.js '<url>'… | --site '<site url>' ['<url>'…]");
     process.exit(1);
   }
   const lines = [];
