@@ -89,7 +89,7 @@ const activeWorkspace = (call) => {
   }
   return roots[0] || null;
 };
-// Antigravity spawns kosh_playwright in the plugin root; hand capture.js the workspace before the browser runs.
+// Record the active workspace before the browser runs, since Antigravity spawns kosh_playwright in the plugin root.
 const recordWorkspace = (call) => {
   const workspace = activeWorkspace(call);
   if (!workspace) return;

@@ -34,7 +34,7 @@ const makeReportsDir = (dir) => {
 const PLUGIN_ROOT = path.resolve(__dirname, '..');
 const realPath = (dir) => { try { return fs.realpathSync.native(dir); } catch { return path.resolve(dir); } };
 
-// Antigravity spawns plugin MCP servers with cwd = plugin root and no project env var; guard-browser.js records the active workspace here before each kosh_playwright call.
+// Antigravity spawns plugin MCP servers with cwd = plugin root and no project env var; a per-plugin hint file carries the active workspace.
 const workspaceHintFile = (env = process.env, root = PLUGIN_ROOT) => {
   if (env.KOSH_WORKSPACE_FILE) return env.KOSH_WORKSPACE_FILE;
   const uid = typeof process.getuid === 'function' ? `${process.getuid()}-` : '';
@@ -46,7 +46,10 @@ const captureCwd = (env = process.env, cwd = process.cwd(), root = PLUGIN_ROOT) 
   if (env.KOSH_REPORTS_DIR || env.CLAUDE_PROJECT_DIR) return cwd;
   if (realPath(cwd) !== realPath(root)) return cwd;
   try {
-    const { workspace } = JSON.parse(fs.readFileSync(workspaceHintFile(env, root), 'utf8'));
+    const file = workspaceHintFile(env, root);
+    const stat = fs.lstatSync(file);
+    if (stat.isSymbolicLink() || (typeof process.getuid === 'function' && stat.uid !== process.getuid())) return cwd;
+    const { workspace } = JSON.parse(fs.readFileSync(file, 'utf8'));
     if (typeof workspace === 'string' && path.isAbsolute(workspace) && realPath(workspace) !== realPath(root) && fs.statSync(workspace).isDirectory()) {
       return workspace;
     }

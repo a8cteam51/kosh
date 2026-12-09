@@ -312,9 +312,15 @@ test('the browser guard hands the active Antigravity workspace to capture.js wit
   assert.strictEqual(captureCwd({ ...hintEnv, KOSH_REPORTS_DIR: path.join(other, 'kosh-reports') }, ROOT), ROOT);
   assert.strictEqual(captureCwd(hintEnv, other), other);
 
-  // A stale hint pointing to a removed directory falls back safely.
+  // A stale hint pointing to a removed directory or a symlinked hint file falls back safely.
   fs.writeFileSync(hint, JSON.stringify({ workspace: path.join(box, 'missing') }));
   assert.strictEqual(captureCwd(hintEnv, ROOT), ROOT);
+
+  const realHint = path.join(box, 'real-hint.json');
+  const linkHint = path.join(box, 'link-hint.json');
+  fs.writeFileSync(realHint, JSON.stringify({ workspace: box }));
+  fs.symlinkSync(realHint, linkHint);
+  assert.strictEqual(captureCwd({ KOSH_WORKSPACE_FILE: linkHint }, ROOT), ROOT);
 });
 
 test('getting-started.md documents the same Antigravity browser tools as .claude/settings.json', () => {

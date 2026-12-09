@@ -226,4 +226,6 @@ This carries the same trade as Claude Code's `approve_browser_tools` option: kos
 ### Notes for Antigravity runs
 
 - **Sandbox and network scripts:** Playwright MCP runs outside the terminal sandbox, but scripts that make outbound HTTP requests (`check-links.js`, `page-capture.js inventory`, and `run-qa-report.sh`'s published-pages check) need approval to run outside Antigravity's default terminal sandbox.
+- **One project at a time:** Don't run two Antigravity QA sessions in different projects simultaneously — the workspace handoff uses one hint file per installed plugin, so concurrent runs can route captures to the wrong project.
+- **Screenshots:** Relative `browser_take_screenshot` filenames currently resolve against the plugin directory rather than your project's `kosh-reports/screenshots/`, so screenshots won't be inlined into the HTML report automatically yet.
 - **Skill size cap:** Antigravity loads only the first 24 KB of a `SKILL.md` body. `performance` fits today; `functional-design`, `a11y`, `shop`, and `aeo` currently exceed 24 KB and will truncate until trimmed or split into `references/`.

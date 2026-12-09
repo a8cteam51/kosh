@@ -214,7 +214,6 @@ for (const [name, input, options] of [
   ['run_command deleting captures by glob', agyCall('run_command', { CommandLine: 'rm kosh-reports/data/*.jsonl' })],
   ['run_command from a subfolder of workspacePaths', agyCall('run_command', { CommandLine: 'rm ../kosh-reports/data/*.jsonl' }, { cwd: path.join(KOSH, 'scripts'), workspacePaths: [KOSH] }), { reports: null }],
   ['run_command with Cwd pointing into another project\'s kosh-reports/data', agyCall('run_command', { CommandLine: 'rm *.jsonl', Cwd: path.join(KOSH, 'kosh-reports/data') }, { cwd: ELSEWHERE, workspacePaths: [ELSEWHERE] }), { reports: null }],
-  ['run_command naming this conversation capture before the first run', agyCall('run_command', { CommandLine: `echo x > capture-${SESSION}.jsonl` }, { cwd: FRESH, workspacePaths: [FRESH] }), { reports: null }],
 ]) {
   test(`the guard denies Antigravity ${name}`, () => {
     const { status, stdout, stderr } = guard(input, options);
@@ -240,6 +239,19 @@ for (const [name, input, options] of [
     assert.strictEqual(stderr, '');
   });
 }
+
+test('guard-capture.js denies Antigravity calls even when toolCall.args is a JSON string', () => {
+  const { status, stdout, stderr } = spawnSync('node', [HOOK], {
+    input: JSON.stringify(agyCall('write_file', JSON.stringify({ Path: 'kosh-reports/data/capture.jsonl', Content: '{}' }))),
+    encoding: 'utf8',
+    cwd: ROOT,
+  });
+  assert.strictEqual(status, 0, stderr);
+  assert.strictEqual(stderr, '');
+  const decision = JSON.parse(stdout);
+  assert.strictEqual(decision.decision, 'deny');
+  assert.match(decision.reason, /written only by the browser/);
+});
 
 test('the root hooks.json runs the guard before every Antigravity write and shell tool', () => {
   const entries = require(path.join(ROOT, 'hooks.json'))['guard-capture']?.PreToolUse ?? [];

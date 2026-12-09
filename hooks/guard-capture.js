@@ -62,18 +62,29 @@ const reaches = (cwd, command, roots = []) => {
   return [cwd, ...namedPaths(command).map(real)].some((file) => ranIn(path.join(ownerOf(file), 'kosh-reports')));
 };
 
+const parseArgs = (value) => {
+  if (value && typeof value === 'object' && !Array.isArray(value)) return value;
+  if (typeof value === 'string') {
+    try {
+      const parsed = JSON.parse(value);
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+    } catch { return {}; }
+  }
+  return {};
+};
+
 const normalize = (call) => {
   if (isAgy(call)) {
     const name = call.toolCall.name;
-    const args = call.toolCall.args ?? {};
+    const args = parseArgs(call.toolCall.args);
     const roots = Array.isArray(call.workspacePaths) ? call.workspacePaths.filter((p) => typeof p === 'string') : [];
     if (['write_file', 'edit_file', 'write_to_file', 'replace_file_content', 'multi_replace_file_content'].includes(name)) {
       const file = typeof args.Path === 'string' ? args.Path : args.TargetFile;
-      return { kind: 'write', file, session: call.conversationId, cwd: call.cwd, roots };
+      return { kind: 'write', file, cwd: call.cwd, roots };
     }
     if (name === 'run_command') {
       const cwd = typeof args.Cwd === 'string' && args.Cwd ? path.resolve(call.cwd || process.cwd(), args.Cwd) : call.cwd;
-      return { kind: 'shell', command: args.CommandLine, session: call.conversationId, cwd, roots };
+      return { kind: 'shell', command: args.CommandLine, cwd, roots };
     }
     return null;
   }
