@@ -1,0 +1,28 @@
+{
+  "guard-capture": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command|write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh ./hooks/guard-capture.sh"
+          }
+        ]
+      }
+    ]
+  },
+  "guard-browser": {
+    "PreToolUse": [
+      {
+        "matcher": "call_mcp_tool|mcp_kosh[-_]playwright_.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./hooks/guard-browser.js"
+          }
+        ]
+      }
+    ]
+  }
+}

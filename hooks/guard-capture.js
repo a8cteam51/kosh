@@ -48,19 +48,52 @@ const ownerOf = (file) => {
 const namedPaths = (command) => [...command.matchAll(/(?<=^|[\s=(])(?:"(\/[^"]*)"|'(\/[^']*)'|(\/(?:\\.|[^\s'";&|)\\])*))/g)]
   .map((match) => match[1] ?? match[2] ?? match[3].replace(/\\(.)/g, '$1'));
 
-const reaches = (cwd, command) => {
+const MESSAGE = "Blocked: page capture files (kosh-reports/data/capture-*.jsonl and archive/*.capture.jsonl) are written only by the browser, and link checks (kosh-reports/data/links-*.jsonl) only by kosh's link checker. Don't create, edit, move or delete them. If a page is missing from the capture, load it in the browser again; if a link needs checking again, run the link checker. To look at one, use the Read tool.";
+
+const isAgy = (call) => Boolean(call && typeof call.toolCall === 'object' && call.toolCall !== null);
+
+const reaches = (cwd, command, roots = []) => {
   // Only a root someone set: reportsDir's look up from the cwd would let one run in the home folder cover every project below it.
   const project = (process.env.KOSH_REPORTS_DIR || process.env.CLAUDE_PROJECT_DIR) && reportsDir(process.env, cwd);
   if (project && ranIn(project) && (inside(real(path.dirname(project)), cwd) || names(path.dirname(project), command))) return true;
+  for (const root of roots) {
+    if (ranIn(path.join(root, 'kosh-reports')) && (inside(real(root), cwd) || names(root, command))) return true;
+  }
   return [cwd, ...namedPaths(command).map(real)].some((file) => ranIn(path.join(ownerOf(file), 'kosh-reports')));
 };
 
-const blocked = (call) => {
+const normalize = (call) => {
+  if (isAgy(call)) {
+    const name = call.toolCall.name;
+    const args = call.toolCall.args ?? {};
+    const roots = Array.isArray(call.workspacePaths) ? call.workspacePaths.filter((p) => typeof p === 'string') : [];
+    if (['write_file', 'edit_file', 'write_to_file', 'replace_file_content', 'multi_replace_file_content'].includes(name)) {
+      const file = typeof args.Path === 'string' ? args.Path : args.TargetFile;
+      return { kind: 'write', file, session: call.conversationId, cwd: call.cwd, roots };
+    }
+    if (name === 'run_command') {
+      const cwd = typeof args.Cwd === 'string' && args.Cwd ? path.resolve(call.cwd || process.cwd(), args.Cwd) : call.cwd;
+      return { kind: 'shell', command: args.CommandLine, session: call.conversationId, cwd, roots };
+    }
+    return null;
+  }
   const args = call?.tool_input ?? {};
-  if (['Write', 'Edit', 'MultiEdit'].includes(call?.tool_name)) return typeof args.file_path === 'string' && (IN_REPORTS.test(args.file_path) || namesSession(args.file_path, call.session_id));
-  if (call?.tool_name !== 'Bash' || typeof args.command !== 'string') return false;
-  if (IN_REPORTS.test(args.command) || namesSession(args.command, call.session_id)) return true;
-  return IN_KOSH.some((pattern) => pattern.test(args.command)) && reaches(real(call.cwd || process.cwd()), args.command);
+  if (['Write', 'Edit', 'MultiEdit'].includes(call?.tool_name)) {
+    return { kind: 'write', file: args.file_path, session: call.session_id, cwd: call.cwd, roots: [] };
+  }
+  if (call?.tool_name === 'Bash') {
+    return { kind: 'shell', command: args.command, session: call.session_id, cwd: call.cwd, roots: [] };
+  }
+  return null;
+};
+
+const blocked = (call) => {
+  const norm = normalize(call);
+  if (!norm) return false;
+  if (norm.kind === 'write') return typeof norm.file === 'string' && (IN_REPORTS.test(norm.file) || namesSession(norm.file, norm.session));
+  if (typeof norm.command !== 'string') return false;
+  if (IN_REPORTS.test(norm.command) || namesSession(norm.command, norm.session)) return true;
+  return IN_KOSH.some((pattern) => pattern.test(norm.command)) && reaches(real(norm.cwd || process.cwd()), norm.command, norm.roots);
 };
 
 let input = '';
@@ -69,6 +102,10 @@ process.stdin.on('end', () => {
   let call;
   try { call = JSON.parse(input); } catch { return; }
   if (!blocked(call)) return;
-  process.stderr.write("Blocked: page capture files (kosh-reports/data/capture-*.jsonl and archive/*.capture.jsonl) are written only by the browser, and link checks (kosh-reports/data/links-*.jsonl) only by kosh's link checker. Don't create, edit, move or delete them. If a page is missing from the capture, load it in the browser again; if a link needs checking again, run the link checker. To look at one, use the Read tool.\n");
+  if (isAgy(call)) {
+    process.stdout.write(`${JSON.stringify({ decision: 'deny', reason: MESSAGE })}\n`);
+    return;
+  }
+  process.stderr.write(`${MESSAGE}\n`);
   process.exitCode = 2;
 });

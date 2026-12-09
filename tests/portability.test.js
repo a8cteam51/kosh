@@ -13,8 +13,6 @@ const RULES = ['PushNotification', 'AskUserQuestion', 'TodoWrite', '/kosh:', 'Cl
 
 // Exact counts, so an entry can only shrink as its file is rewritten.
 const ALLOWED = {
-  'shared/gate-check.md': { PushNotification: 1 },
-  'shared/preamble.md': { $ARGUMENTS: 2 },
   'skills/aeo/SKILL.md': { 'Claude prompt': 9 },
   'skills/shop/SKILL.md': { '/kosh:': 7 },
 };

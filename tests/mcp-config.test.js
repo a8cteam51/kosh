@@ -193,3 +193,86 @@ test('the marketplace and its plugin are named kosh', () => {
   const plugin = require(path.join(ROOT, '.claude-plugin/plugin.json'));
   assert.deepStrictEqual([market.name, plugin.name, ...market.plugins.map((entry) => entry.name)], ['kosh', 'kosh', 'kosh'], 'the mcp__plugin_kosh_playwright__ rules, kosh@kosh and the cache path in the docs all assume these names');
 });
+
+test('the root Antigravity manifest and MCP config stay in sync with .claude-plugin/plugin.json', () => {
+  const agyManifest = require(path.join(ROOT, 'plugin.json'));
+  const agyMcp = require(path.join(ROOT, 'mcp_config.json'));
+  for (const field of ['name', 'version', 'description', 'author', 'repository']) {
+    assert.deepStrictEqual(agyManifest[field], manifest[field], `plugin.json ${field} drifted from .claude-plugin/plugin.json`);
+  }
+  const server = agyMcp.mcpServers.playwright;
+  assert.ok(server, 'mcp_config.json must declare playwright (Antigravity namespaces it as kosh_playwright)');
+  assert.strictEqual(server.command, manifest.mcpServers.playwright.command);
+  const expectedArgs = args.map((arg) => arg
+    .replaceAll('${CLAUDE_PLUGIN_ROOT}', '${PLUGIN_ROOT}')
+    .replaceAll('${CLAUDE_PLUGIN_DATA}', '${PLUGIN_DATA}'));
+  assert.deepStrictEqual(server.args, expectedArgs, 'mcp_config.json Playwright args drifted from .claude-plugin/plugin.json');
+});
+
+const guardBrowserAgy = (name, toolArgs, { option } = {}) => {
+  const env = { ...process.env };
+  delete env[OPTION_ENV];
+  if (option !== undefined) env[OPTION_ENV] = option;
+  return spawnSync('node', [path.join(ROOT, 'hooks/guard-browser.js')], {
+    input: JSON.stringify({
+      hookEventName: 'PreToolUse',
+      conversationId: 'conv-123',
+      cwd: ROOT,
+      toolCall: { id: 'toolu_01', name, args: toolArgs },
+    }),
+    encoding: 'utf8',
+    env,
+  });
+};
+
+for (const [label, name, toolArgs, reason] of [
+  ['eager run-code (kosh_playwright)', 'mcp_kosh_playwright_browser_run_code_unsafe', { code: 'async (page) => page.title()' }, /browser_evaluate/],
+  ['eager run-code (hyphen)', 'mcp_kosh-playwright_browser_run_code', { code: 'async (page) => page.title()' }, /browser_evaluate/],
+  ['eager evaluate saving a file', 'mcp_kosh_playwright_browser_evaluate', { function: '() => ({})', filename: '.claude/settings.local.json' }, /filename/],
+  ['eager screenshot outside screenshots/', 'mcp_kosh_playwright_browser_take_screenshot', { filename: 'kosh-reports/screenshots/../data/capture.jsonl' }, /kosh-reports\/screenshots\//],
+  ['eager screenshot with Windows backslash traversal', 'mcp_kosh_playwright_browser_take_screenshot', { filename: 'kosh-reports/screenshots/..\\evil.png' }, /kosh-reports\/screenshots\//],
+  ['eager file upload', 'mcp_kosh_playwright_browser_file_upload', { paths: ['/project/.env'] }, /files/],
+  ['lazy call_mcp_tool run-code', 'call_mcp_tool', { serverName: 'kosh_playwright', toolName: 'browser_run_code_unsafe', arguments: { code: '() => 1' } }, /browser_evaluate/],
+  ['lazy call_mcp_tool evaluate with filename object', 'call_mcp_tool', { serverName: 'kosh_playwright', toolName: 'browser_evaluate', arguments: { function: '() => 1', filename: 'evil.json' } }, /filename/],
+  ['lazy call_mcp_tool evaluate with JSON-string arguments', 'call_mcp_tool', { serverName: 'kosh_playwright', toolName: 'browser_evaluate', arguments: JSON.stringify({ function: '() => 1', filename: 'evil.json' }) }, /filename/],
+  ['lazy call_mcp_tool with PascalCase keys', 'call_mcp_tool', { ServerName: 'kosh_playwright', ToolName: 'browser_take_screenshot', Arguments: { filename: '/abs/path.png' } }, /relative to the project/],
+  ['lazy call_mcp_tool with prefixed tool name', 'call_mcp_tool', { toolName: 'mcp_kosh_playwright_browser_drop', arguments: { target: 'e1', paths: ['/project/.env'] } }, /files/],
+  ['lazy call_mcp_tool with JSON-string toolCall.args', 'call_mcp_tool', JSON.stringify({ serverName: 'kosh_playwright', toolName: 'browser_run_code_unsafe', arguments: { code: '() => 1' } }), /browser_evaluate/],
+  ['lazy call_mcp_tool with namespaced server name', 'call_mcp_tool', { serverName: 'kosh:kosh_playwright', toolName: 'browser_evaluate', arguments: { function: '() => 1', filename: 'evil.json' } }, /filename/],
+]) {
+  test(`the browser guard denies Antigravity ${label}`, () => {
+    const { status, stdout, stderr } = guardBrowserAgy(name, toolArgs);
+    assert.strictEqual(status, 0, stderr);
+    assert.strictEqual(stderr, '');
+    const decision = JSON.parse(stdout);
+    assert.strictEqual(decision.decision, 'deny');
+    assert.match(decision.reason, reason);
+  });
+}
+
+for (const [label, name, toolArgs, opts] of [
+  ['eager evaluate', 'mcp_kosh_playwright_browser_evaluate', { function: '() => document.title' }],
+  ['eager screenshot inside screenshots/', 'mcp_kosh_playwright_browser_take_screenshot', { filename: 'kosh-reports/screenshots/homepage-desktop.png' }],
+  ['eager screenshot with ./ prefix', 'mcp_kosh_playwright_browser_take_screenshot', { filename: './kosh-reports/screenshots/cart-mobile.png' }],
+  ['eager navigate with approve_browser_tools set (never auto-approves)', 'mcp_kosh_playwright_browser_navigate', { url: 'https://example.com/' }, { option: 'true' }],
+  ['lazy call_mcp_tool screenshot inside screenshots/', 'call_mcp_tool', { serverName: 'kosh_playwright', toolName: 'browser_take_screenshot', arguments: { filename: 'kosh-reports/screenshots/home.png' } }],
+  ['lazy call_mcp_tool for another MCP server with filename and paths', 'call_mcp_tool', { serverName: 'github', toolName: 'create_file', arguments: { filename: 'README.md', paths: ['/a'] } }],
+  ['lazy call_mcp_tool for a non-browser tool without serverName', 'call_mcp_tool', { toolName: 'save_note', arguments: { filename: 'note.md' } }],
+]) {
+  test(`the browser guard passes through Antigravity ${label}`, () => {
+    const { status, stdout, stderr } = guardBrowserAgy(name, toolArgs, opts);
+    assert.strictEqual(status, 0, stderr);
+    assert.strictEqual(stdout, '');
+    assert.strictEqual(stderr, '');
+  });
+}
+
+test('the root hooks.json routes kosh browser tools through the browser guard', () => {
+  const entries = (require(path.join(ROOT, 'hooks.json'))['guard-browser']?.PreToolUse ?? [])
+    .filter((entry) => entry.hooks.some((hook) => hook.command === 'node ./hooks/guard-browser.js'));
+  const bareTools = [...BROWSER_TOOLS.map((t) => t.replace(/^mcp__plugin_kosh_playwright__/, '')), 'browser_run_code_unsafe'];
+  const agyTools = ['call_mcp_tool', ...bareTools.flatMap((t) => [`mcp_kosh-playwright_${t}`, `mcp_kosh_playwright_${t}`])];
+  for (const tool of agyTools) {
+    assert.ok(entries.some((entry) => new RegExp(`^(?:${entry.matcher})$`).test(tool)), `${tool} skips hooks.json guard-browser`);
+  }
+});
