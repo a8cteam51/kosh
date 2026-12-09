@@ -1,0 +1,9 @@
+{
+  "name": "kosh",
+  "description": "Testing system for WordPress sites — functional, performance, accessibility, shop, and AEO tests via Playwright MCP",
+  "version": "1.6.0",
+  "author": {
+    "name": "katodea"
+  },
+  "repository": "https://github.com/a8cteam51/kosh"
+}

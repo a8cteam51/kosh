@@ -29,9 +29,9 @@ allowed-tools:
   - Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/page-capture.js summary *)
 ---
 
-Parse $ARGUMENTS into a URL and an optional environment type before doing anything else:
+Parse this invocation's arguments (or the user's latest message) into a URL and an optional environment type before doing anything else:
 
-1. Extract the URL from $ARGUMENTS (the token that starts with `http://` or `https://`). If no URL is found, ask the user to provide one before proceeding. Do not begin testing without a valid URL.
+1. Extract the URL from this invocation's arguments or the user's latest message (the token that starts with `http://` or `https://`). If no URL is present there, ask the user to provide one before proceeding rather than reusing a URL from earlier in the conversation. Do not begin testing without a valid URL.
 2. Extract the environment type if present — one of `local`, `development`, `staging`, or `production`. If not provided, infer it from the URL when possible (e.g., `.test`/`.local` domains and `localhost` suggest local; `staging.*` subdomains suggest staging, and so does a host's temporary address, like Pressable's `*.mystagingwebsite.com` or WordPress.com's `*.wpcomstaging.com`, since a site there usually hasn't launched yet). Default to `production` if unclear.
 
 kosh's own files are in the folder two levels above this skill's folder: the one that holds `skills/`. Below, `<kosh>` stands for that folder's absolute path. Run every command from the folder you started in, since that's where `kosh-reports/` goes.
@@ -68,7 +68,7 @@ If both are `null`, proceed with testing normally. From then on kosh's browser s
 
 If `gate` is set (`coming-soon`, `password-protected` or `private`), **do NOT generate a report.** Stop and tell the user which gate was detected, then offer the bypass:
 
-- **Interactive (default):** Fire a `PushNotification` so the user is alerted even if they've stepped away (e.g. `kosh: site is gated (private) — log in in the open browser, then say continue`). Tell the user the site is gated and that the browser is left open. Ask them to authenticate in that window — log in to WordPress.com (coming-soon / private) or enter the site password (password-protected) — then reply to continue. When they continue, re-run the check above and only proceed once both fields are `null`. If `gate` is still set, report that authentication didn't clear the gate and stop.
+- **Interactive (default):** If your host provides a push or desktop notification tool, fire one so the user is alerted even if they've stepped away (e.g. `kosh: site is gated (private) — log in in the open browser, then say continue`). Tell the user the site is gated and that the browser is left open. Ask them to authenticate in that window — log in to WordPress.com (coming-soon / private) or enter the site password (password-protected) — then reply to continue. When they continue, re-run the check above and only proceed once both fields are `null`. If `gate` is still set, report that authentication didn't clear the gate and stop.
 - **Unattended (e.g. automation):** If the user supplied a share/preview URL that carries access, navigate to that URL instead. Otherwise stop with a clear message — kosh cannot audit a gated site without access.
 
 Private sites require access, not just a login: if the WordPress.com account hasn't been granted access to that specific site, the gate persists after login. That's a site-permission issue, not a kosh issue.

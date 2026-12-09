@@ -7,9 +7,11 @@ const http = require('http');
 const { execFile, spawnSync } = require('child_process');
 const { buildPages } = require('../scripts/page-capture.js');
 
-// Inside Claude Code these point the stamp at the real session's transcript and effort.
+// Inside Claude Code or Antigravity these point the stamp at the real session's transcript and effort.
 delete process.env.CLAUDE_CODE_SESSION_ID;
 delete process.env.CLAUDE_EFFORT;
+delete process.env.ANTIGRAVITY_CONVERSATION_ID;
+delete process.env.ANTIGRAVITY_APP_DATA_DIR;
 process.env.CLAUDE_CONFIG_DIR = path.join(os.tmpdir(), 'kosh-no-claude-config');
 
 const WRAPPER = path.join(__dirname, '../scripts/run-qa-report.sh');
@@ -110,6 +112,26 @@ test("only a skill's own output takes the session's model and effort; a re-rende
   const rerender = run(box, WRAPPER, [archiveCopy(box)], env);
   assert.equal(rerender.status, 0, rerender.output);
   assert.deepEqual([provenance().model, provenance().modelSource, provenance().effort], ['claude-test-1', 'self-report', undefined]);
+});
+
+test("only a skill's own output takes Antigravity's model; a re-render keeps its self-report", (t) => {
+  const box = sandbox(t);
+  const logs = path.join(box.root, 'agy', 'brain', SESSION, '.system_generated', 'logs');
+  fs.mkdirSync(logs, { recursive: true });
+  fs.writeFileSync(path.join(logs, 'transcript.jsonl'), JSON.stringify({ type: 'PLANNER_RESPONSE', model: 'model-served-high' }));
+  const env = { ANTIGRAVITY_CONVERSATION_ID: SESSION, ANTIGRAVITY_APP_DATA_DIR: path.join(box.root, 'agy') };
+  const provenance = () => JSON.parse(fs.readFileSync(archiveCopy(box), 'utf8')).provenance;
+
+  const own = run(box, WRAPPER, [write(box, SKILL_OUTPUT, stampable())], env);
+  assert.equal(own.status, 0, own.output);
+  assert.deepEqual([provenance().model, provenance().modelSource], ['model-served-high', 'transcript']);
+
+  const archived = JSON.parse(fs.readFileSync(archiveCopy(box), 'utf8'));
+  archived.provenance = { model: 'claude-test-1', seal: 'b'.repeat(64) };
+  fs.writeFileSync(archiveCopy(box), JSON.stringify(archived));
+  const rerender = run(box, WRAPPER, [archiveCopy(box)], env);
+  assert.equal(rerender.status, 0, rerender.output);
+  assert.deepEqual([provenance().model, provenance().modelSource], ['claude-test-1', 'self-report']);
 });
 
 // The quoted pair reaches the stamp and the renderer as two flags, because the wrapper word-splits its flags.

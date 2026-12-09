@@ -25,8 +25,8 @@ function hashSkill(dir) {
   return hash.digest('hex');
 }
 
-// No hook or env var carries the model, so it comes from Claude Code's session log; the message running this command isn't in it yet, earlier ones are.
-function sessionFacts(env = process.env) {
+// No hook or env var carries the model, so it comes from the host's session transcript; the message running this command isn't in it yet, earlier ones are.
+function claudeSessionFacts(env) {
   const effort = env.CLAUDE_EFFORT || undefined;
   const session = env.CLAUDE_CODE_SESSION_ID;
   if (!/^[A-Za-z0-9-]+$/.test(session ?? '')) return { effort };
@@ -54,6 +54,37 @@ function sessionFacts(env = process.env) {
     }
   }
   return { effort };
+}
+
+function antigravitySessionFacts(env) {
+  const conversation = env.ANTIGRAVITY_CONVERSATION_ID;
+  const appData = env.ANTIGRAVITY_APP_DATA_DIR;
+  if (!/^[A-Za-z0-9-]+$/.test(conversation ?? '') || !appData) return {};
+
+  let lines = [];
+  try {
+    const transcript = path.join(appData, 'brain', conversation, '.system_generated', 'logs', 'transcript.jsonl');
+    if (fs.existsSync(transcript)) lines = fs.readFileSync(transcript, 'utf8').split('\n');
+  } catch {
+    return {};
+  }
+
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    let entry;
+    try { entry = JSON.parse(lines[i]); } catch { continue; }
+    const model = entry?.model;
+    if (entry?.type === 'PLANNER_RESPONSE' && typeof model === 'string' && model) {
+      return { model };
+    }
+  }
+  return {};
+}
+
+function sessionFacts(env = process.env) {
+  const claude = claudeSessionFacts(env);
+  if (claude.model) return claude;
+  const agy = antigravitySessionFacts(env);
+  return agy.model ? { ...claude, model: agy.model } : claude;
 }
 
 // Catches accidental copy-forward and echoed blocks (new run, new timestamp, seal mismatch); unkeyed, so not proof against deliberate forgery.

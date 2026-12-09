@@ -9,9 +9,11 @@ const { schemaFor } = require('../scripts/validate-report.js');
 
 const ROOT = path.join(__dirname, '..');
 
-// Inside Claude Code these point the stamp at the real session's transcript.
+// Inside Claude Code or Antigravity these point the stamp at the real session's transcript.
 delete process.env.CLAUDE_CODE_SESSION_ID;
 delete process.env.CLAUDE_EFFORT;
+delete process.env.ANTIGRAVITY_CONVERSATION_ID;
+delete process.env.ANTIGRAVITY_APP_DATA_DIR;
 
 const HASH = /^[0-9a-f]{64}$/;
 const SESSION = '0bfb41e4-test-session';
@@ -131,6 +133,51 @@ test('the requested model, with its context variant, is recorded only when it is
     const report = freshRun();
     stamp(report, ['--performance'], sessionLog(t, [line]));
     assert.equal(report.provenance.model, expected);
+  }
+});
+
+const agySessionLog = (t, lines) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kosh-agy-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const logs = path.join(dir, 'brain', SESSION, '.system_generated', 'logs');
+  fs.mkdirSync(logs, { recursive: true });
+  fs.writeFileSync(path.join(logs, 'transcript.jsonl'), lines.join('\n'));
+  return { ANTIGRAVITY_CONVERSATION_ID: SESSION, ANTIGRAVITY_APP_DATA_DIR: dir };
+};
+
+test("on Antigravity the model comes from the transcript's latest PLANNER_RESPONSE entry", (t) => {
+  const env = agySessionLog(t, [
+    JSON.stringify({ type: 'USER_INPUT', source: 'USER', content: 'run performance' }),
+    JSON.stringify({ type: 'PLANNER_RESPONSE', source: 'MODEL', model: 'model-earlier' }),
+    JSON.stringify({ type: 'PLANNER_RESPONSE', source: 'MODEL', model: 'model-served-high' }),
+    JSON.stringify({ type: 'TOOL_RESULT', source: 'TOOL', model: 'not-a-planner-response' }),
+    '{"type":"PLANNER_RESPONSE","model":"trun',
+  ]);
+  const report = freshRun();
+
+  assert.equal(stamp(report, ['--performance'], env), 'stamped');
+  assert.equal(report.provenance.model, 'model-served-high');
+  assert.equal(report.provenance.modelSource, 'transcript');
+  assert.equal('effort' in report.provenance, false);
+});
+
+test('with no usable Antigravity transcript the self-report stays', (t) => {
+  const log = agySessionLog(t, [JSON.stringify({ type: 'PLANNER_RESPONSE', model: 'model-served' })]);
+  const escaped = path.join(log.ANTIGRAVITY_APP_DATA_DIR, 'escaped', '.system_generated', 'logs');
+  fs.mkdirSync(escaped, { recursive: true });
+  fs.writeFileSync(path.join(escaped, 'transcript.jsonl'), JSON.stringify({ type: 'PLANNER_RESPONSE', model: 'model-escaped' }));
+
+  for (const env of [
+    { ANTIGRAVITY_CONVERSATION_ID: SESSION },
+    { ANTIGRAVITY_APP_DATA_DIR: log.ANTIGRAVITY_APP_DATA_DIR },
+    { ANTIGRAVITY_CONVERSATION_ID: 'no-such-session', ANTIGRAVITY_APP_DATA_DIR: log.ANTIGRAVITY_APP_DATA_DIR },
+    { ANTIGRAVITY_CONVERSATION_ID: '../escaped', ANTIGRAVITY_APP_DATA_DIR: log.ANTIGRAVITY_APP_DATA_DIR },
+    agySessionLog(t, [JSON.stringify({ type: 'USER_INPUT' })]),
+  ]) {
+    const report = freshRun();
+    stamp(report, ['--performance'], env);
+    assert.equal(report.provenance.model, 'claude-test-1');
+    assert.equal(report.provenance.modelSource, 'self-report');
   }
 });
 

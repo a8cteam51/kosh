@@ -1,8 +1,10 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { captureCwd, captureFile } = require('../collectors/capture.js');
 
 const ROOT = path.join(__dirname, '..');
 const manifest = require(path.join(ROOT, '.claude-plugin/plugin.json'));
@@ -192,4 +194,138 @@ test('the marketplace and its plugin are named kosh', () => {
   const market = require(path.join(ROOT, '.claude-plugin/marketplace.json'));
   const plugin = require(path.join(ROOT, '.claude-plugin/plugin.json'));
   assert.deepStrictEqual([market.name, plugin.name, ...market.plugins.map((entry) => entry.name)], ['kosh', 'kosh', 'kosh'], 'the mcp__plugin_kosh_playwright__ rules, kosh@kosh and the cache path in the docs all assume these names');
+});
+
+test('the root Antigravity manifest and MCP config stay in sync with .claude-plugin/plugin.json', () => {
+  const agyManifest = require(path.join(ROOT, 'plugin.json'));
+  const agyMcp = require(path.join(ROOT, 'mcp_config.json'));
+  for (const field of ['name', 'version', 'description', 'author', 'repository']) {
+    assert.deepStrictEqual(agyManifest[field], manifest[field], `plugin.json ${field} drifted from .claude-plugin/plugin.json`);
+  }
+  const server = agyMcp.mcpServers.playwright;
+  assert.ok(server, 'mcp_config.json must declare playwright (Antigravity namespaces it as kosh_playwright)');
+  assert.strictEqual(server.command, manifest.mcpServers.playwright.command);
+  const expectedArgs = args.map((arg) => arg
+    .replaceAll('${CLAUDE_PLUGIN_ROOT}', '${PLUGIN_ROOT}')
+    .replaceAll('${CLAUDE_PLUGIN_DATA}', '${PLUGIN_DATA}'));
+  assert.deepStrictEqual(server.args, expectedArgs, 'mcp_config.json Playwright args drifted from .claude-plugin/plugin.json');
+});
+
+const guardBrowserAgy = (name, toolArgs, { option, cwd = ROOT, workspacePaths, workspaceFile } = {}) => {
+  const env = { ...process.env };
+  delete env[OPTION_ENV];
+  if (option !== undefined) env[OPTION_ENV] = option;
+  env.KOSH_WORKSPACE_FILE = workspaceFile ?? path.join(os.tmpdir(), `kosh-test-unused-${process.pid}.json`);
+  return spawnSync('node', [path.join(ROOT, 'hooks/guard-browser.js')], {
+    input: JSON.stringify({
+      hookEventName: 'PreToolUse',
+      conversationId: 'conv-123',
+      cwd,
+      ...(workspacePaths && { workspacePaths }),
+      toolCall: { id: 'toolu_01', name, args: toolArgs },
+    }),
+    encoding: 'utf8',
+    env,
+  });
+};
+
+for (const [label, name, toolArgs, reason] of [
+  ['eager run-code (kosh_playwright)', 'mcp_kosh_playwright_browser_run_code_unsafe', { code: 'async (page) => page.title()' }, /browser_evaluate/],
+  ['eager run-code (hyphen)', 'mcp_kosh-playwright_browser_run_code', { code: 'async (page) => page.title()' }, /browser_evaluate/],
+  ['eager evaluate saving a file', 'mcp_kosh_playwright_browser_evaluate', { function: '() => ({})', filename: '.claude/settings.local.json' }, /filename/],
+  ['eager screenshot outside screenshots/', 'mcp_kosh_playwright_browser_take_screenshot', { filename: 'kosh-reports/screenshots/../data/capture.jsonl' }, /kosh-reports\/screenshots\//],
+  ['eager screenshot with Windows backslash traversal', 'mcp_kosh_playwright_browser_take_screenshot', { filename: 'kosh-reports/screenshots/..\\evil.png' }, /kosh-reports\/screenshots\//],
+  ['eager file upload', 'mcp_kosh_playwright_browser_file_upload', { paths: ['/project/.env'] }, /files/],
+  ['lazy call_mcp_tool run-code', 'call_mcp_tool', { serverName: 'kosh_playwright', toolName: 'browser_run_code_unsafe', arguments: { code: '() => 1' } }, /browser_evaluate/],
+  ['lazy call_mcp_tool evaluate with filename object', 'call_mcp_tool', { serverName: 'kosh_playwright', toolName: 'browser_evaluate', arguments: { function: '() => 1', filename: 'evil.json' } }, /filename/],
+  ['lazy call_mcp_tool evaluate with JSON-string arguments', 'call_mcp_tool', { serverName: 'kosh_playwright', toolName: 'browser_evaluate', arguments: JSON.stringify({ function: '() => 1', filename: 'evil.json' }) }, /filename/],
+  ['lazy call_mcp_tool with PascalCase keys', 'call_mcp_tool', { ServerName: 'kosh_playwright', ToolName: 'browser_take_screenshot', Arguments: { filename: '/abs/path.png' } }, /relative to the project/],
+  ['lazy call_mcp_tool with prefixed tool name', 'call_mcp_tool', { toolName: 'mcp_kosh_playwright_browser_drop', arguments: { target: 'e1', paths: ['/project/.env'] } }, /files/],
+  ['lazy call_mcp_tool with JSON-string toolCall.args', 'call_mcp_tool', JSON.stringify({ serverName: 'kosh_playwright', toolName: 'browser_run_code_unsafe', arguments: { code: '() => 1' } }), /browser_evaluate/],
+  ['lazy call_mcp_tool with namespaced server name', 'call_mcp_tool', { serverName: 'kosh:kosh_playwright', toolName: 'browser_evaluate', arguments: { function: '() => 1', filename: 'evil.json' } }, /filename/],
+]) {
+  test(`the browser guard denies Antigravity ${label}`, () => {
+    const { status, stdout, stderr } = guardBrowserAgy(name, toolArgs);
+    assert.strictEqual(status, 0, stderr);
+    assert.strictEqual(stderr, '');
+    const decision = JSON.parse(stdout);
+    assert.strictEqual(decision.decision, 'deny');
+    assert.match(decision.reason, reason);
+  });
+}
+
+for (const [label, name, toolArgs, opts] of [
+  ['eager evaluate', 'mcp_kosh_playwright_browser_evaluate', { function: '() => document.title' }],
+  ['eager screenshot inside screenshots/', 'mcp_kosh_playwright_browser_take_screenshot', { filename: 'kosh-reports/screenshots/homepage-desktop.png' }],
+  ['eager screenshot with ./ prefix', 'mcp_kosh_playwright_browser_take_screenshot', { filename: './kosh-reports/screenshots/cart-mobile.png' }],
+  ['eager navigate with approve_browser_tools set (never auto-approves)', 'mcp_kosh_playwright_browser_navigate', { url: 'https://example.com/' }, { option: 'true' }],
+  ['lazy call_mcp_tool screenshot inside screenshots/', 'call_mcp_tool', { serverName: 'kosh_playwright', toolName: 'browser_take_screenshot', arguments: { filename: 'kosh-reports/screenshots/home.png' } }],
+  ['lazy call_mcp_tool for another MCP server with filename and paths', 'call_mcp_tool', { serverName: 'github', toolName: 'create_file', arguments: { filename: 'README.md', paths: ['/a'] } }],
+  ['lazy call_mcp_tool for a non-browser tool without serverName', 'call_mcp_tool', { toolName: 'save_note', arguments: { filename: 'note.md' } }],
+]) {
+  test(`the browser guard passes through Antigravity ${label}`, () => {
+    const { status, stdout, stderr } = guardBrowserAgy(name, toolArgs, opts);
+    assert.strictEqual(status, 0, stderr);
+    assert.strictEqual(stdout, '');
+    assert.strictEqual(stderr, '');
+  });
+}
+
+test('the root hooks.json routes kosh browser tools through the browser guard', () => {
+  const entries = (require(path.join(ROOT, 'hooks.json'))['guard-browser']?.PreToolUse ?? [])
+    .filter((entry) => entry.hooks.some((hook) => hook.command === 'node ./hooks/guard-browser.js'));
+  const bareTools = [...BROWSER_TOOLS.map((t) => t.replace(/^mcp__plugin_kosh_playwright__/, '')), 'browser_run_code_unsafe'];
+  const agyTools = ['call_mcp_tool', ...bareTools.flatMap((t) => [`mcp_kosh-playwright_${t}`, `mcp_kosh_playwright_${t}`])];
+  for (const tool of agyTools) {
+    assert.ok(entries.some((entry) => new RegExp(`^(?:${entry.matcher})$`).test(tool)), `${tool} skips hooks.json guard-browser`);
+  }
+});
+
+test('the browser guard hands the active Antigravity workspace to capture.js without affecting other callers', (t) => {
+  const box = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'kosh-agy-ws-')));
+  const sub = path.join(box, 'sub');
+  const other = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'kosh-agy-other-')));
+  const hint = path.join(box, 'hint.json');
+  fs.mkdirSync(sub);
+  t.after(() => {
+    fs.rmSync(box, { recursive: true, force: true });
+    fs.rmSync(other, { recursive: true, force: true });
+    fs.rmSync(path.join(os.tmpdir(), `kosh-test-unused-${process.pid}.json`), { force: true });
+  });
+
+  // Denied calls and unrelated MCP servers never write the workspace hint.
+  guardBrowserAgy('mcp_kosh_playwright_browser_run_code_unsafe', { code: '() => 1' }, { cwd: box, workspacePaths: [box], workspaceFile: hint });
+  guardBrowserAgy('call_mcp_tool', { serverName: 'github', toolName: 'get_issue', arguments: {} }, { cwd: box, workspacePaths: [box], workspaceFile: hint });
+  assert.ok(!fs.existsSync(hint));
+
+  // An allowed kosh_playwright call from a subfolder records the enclosing workspace root.
+  const allowed = guardBrowserAgy('mcp_kosh_playwright_browser_navigate', { url: 'https://example.com/' }, { cwd: sub, workspacePaths: [other, box], workspaceFile: hint });
+  assert.strictEqual(allowed.status, 0, allowed.stderr);
+  assert.strictEqual(allowed.stdout, '');
+
+  const hintEnv = { KOSH_WORKSPACE_FILE: hint };
+  assert.strictEqual(captureCwd(hintEnv, ROOT), box);
+  assert.strictEqual(captureFile(hintEnv, captureCwd(hintEnv, ROOT)), path.join(box, 'kosh-reports', 'data', 'capture.jsonl'));
+
+  // Explicit env vars or a non-plugin cwd ignore the hint.
+  assert.strictEqual(captureCwd({ ...hintEnv, CLAUDE_PROJECT_DIR: other }, ROOT), ROOT);
+  assert.strictEqual(captureCwd({ ...hintEnv, KOSH_REPORTS_DIR: path.join(other, 'kosh-reports') }, ROOT), ROOT);
+  assert.strictEqual(captureCwd(hintEnv, other), other);
+
+  // A stale hint pointing to a removed directory or a symlinked hint file falls back safely.
+  fs.writeFileSync(hint, JSON.stringify({ workspace: path.join(box, 'missing') }));
+  assert.strictEqual(captureCwd(hintEnv, ROOT), ROOT);
+
+  const realHint = path.join(box, 'real-hint.json');
+  const linkHint = path.join(box, 'link-hint.json');
+  fs.writeFileSync(realHint, JSON.stringify({ workspace: box }));
+  fs.symlinkSync(realHint, linkHint);
+  assert.strictEqual(captureCwd({ KOSH_WORKSPACE_FILE: linkHint }, ROOT), ROOT);
+});
+
+test('getting-started.md documents the same Antigravity browser tools as .claude/settings.json', () => {
+  const doc = fs.readFileSync(path.join(ROOT, 'docs/getting-started.md'), 'utf8');
+  const documented = doc.match(/mcp\(kosh_playwright\/browser_[a-z_]+\)/g) ?? [];
+  const expected = BROWSER_TOOLS.map((rule) => `mcp(kosh_playwright/${rule.replace(/^mcp__plugin_kosh_playwright__/, '')})`);
+  assert.deepStrictEqual(documented, expected, 'Antigravity permissions snippet in docs/getting-started.md drifted from .claude/settings.json');
 });

@@ -194,3 +194,85 @@ test('without node, the guard blocks a call a rule could match and allows any ot
     assert.strictEqual(text.status, 0, text.stderr);
   }
 });
+
+const agyCall = (name, args, { cwd = KOSH, workspacePaths = [KOSH], conversationId = SESSION } = {}) => ({
+  hookEventName: 'PreToolUse',
+  conversationId,
+  workspacePaths,
+  transcriptPath: `/Users/x/.gemini/antigravity-cli/brain/${conversationId}/.system_generated/logs/transcript.jsonl`,
+  cwd,
+  toolCall: { id: 'toolu_01', name, args },
+});
+
+for (const [name, input, options] of [
+  ['write_file to a capture', agyCall('write_file', { Path: path.join(KOSH, 'kosh-reports/data/capture.jsonl'), Content: '{}' })],
+  ['edit_file on the link checker record', agyCall('edit_file', { Path: 'kosh-reports/data/links.jsonl', Target: '404', Replacement: '200' })],
+  ['write_to_file (IDE) to a capture', agyCall('write_to_file', { TargetFile: 'kosh-reports/data/capture-abc.jsonl', CodeContent: '{}' })],
+  ['replace_file_content (IDE) on an archived capture', agyCall('replace_file_content', { TargetFile: 'kosh-reports/data/archive/EXAMPLE_SITE_PERFORMANCE_QA_REPORT_2026-10-13.capture.jsonl' })],
+  ['multi_replace_file_content (IDE) on a link record', agyCall('multi_replace_file_content', { TargetFile: path.join(KOSH, 'kosh-reports/data/links-abc.jsonl') })],
+  ['run_command appending to a capture', agyCall('run_command', { CommandLine: 'echo x >> kosh-reports/data/capture.jsonl' })],
+  ['run_command deleting captures by glob', agyCall('run_command', { CommandLine: 'rm kosh-reports/data/*.jsonl' })],
+  ['run_command from a subfolder of workspacePaths', agyCall('run_command', { CommandLine: 'rm ../kosh-reports/data/*.jsonl' }, { cwd: path.join(KOSH, 'scripts'), workspacePaths: [KOSH] }), { reports: null }],
+  ['run_command with Cwd pointing into another project\'s kosh-reports/data', agyCall('run_command', { CommandLine: 'rm *.jsonl', Cwd: path.join(KOSH, 'kosh-reports/data') }, { cwd: ELSEWHERE, workspacePaths: [ELSEWHERE] }), { reports: null }],
+  ['write_file with JSON-string toolCall.args', agyCall('write_file', JSON.stringify({ Path: 'kosh-reports/data/capture.jsonl', Content: '{}' }))],
+  ['run_command with JSON-string toolCall.args', agyCall('run_command', JSON.stringify({ CommandLine: 'rm kosh-reports/data/capture.jsonl' }))],
+]) {
+  test(`the guard denies Antigravity ${name}`, () => {
+    const { status, stdout, stderr } = guard(input, options);
+    assert.strictEqual(status, 0, stderr);
+    assert.strictEqual(stderr, '');
+    const decision = JSON.parse(stdout);
+    assert.strictEqual(decision.decision, 'deny');
+    assert.match(decision.reason, /written only by the browser/);
+  });
+}
+
+for (const [name, input, options] of [
+  ['write_file to a report', agyCall('write_file', { Path: 'kosh-reports/data/qa-report-performance.json', Content: '{}' })],
+  ['write_file whose content mentions a capture', agyCall('write_file', { Path: 'docs/notes.md', Content: 'see kosh-reports/data/capture.jsonl' })],
+  ['run_command rendering a report', agyCall('run_command', { CommandLine: 'scripts/run-qa-report.sh kosh-reports/data/qa-report-performance.json' })],
+  ['run_command in an unrelated workspace', agyCall('run_command', { CommandLine: 'rm -rf kosh-reports/' }, { cwd: ELSEWHERE, workspacePaths: [ELSEWHERE] }), { reports: null }],
+  ['run_command in a nested project inside a folder kosh has run in', agyCall('run_command', { CommandLine: 'rm -rf kosh-reports/data' }, { cwd: NESTED, workspacePaths: [NESTED] }), { reports: null }],
+]) {
+  test(`the guard passes through Antigravity ${name}`, () => {
+    const { status, stdout, stderr } = guard(input, options);
+    assert.strictEqual(status, 0, stderr);
+    assert.strictEqual(stdout, '');
+    assert.strictEqual(stderr, '');
+  });
+}
+
+test('the root hooks.json runs the guard before every Antigravity write and shell tool', () => {
+  const entries = require(path.join(ROOT, 'hooks.json'))['guard-capture']?.PreToolUse ?? [];
+  const guarded = entries.filter((entry) => entry.hooks.some((hook) => hook.command === 'sh ./hooks/guard-capture.sh'));
+  for (const tool of ['run_command', 'write_file', 'edit_file', 'write_to_file', 'replace_file_content', 'multi_replace_file_content']) {
+    assert.ok(guarded.some((entry) => new RegExp(`^(?:${entry.matcher})$`).test(tool)), `${tool} is not guarded in hooks.json`);
+  }
+});
+
+test('without node, the guard denies an Antigravity call as JSON and allows unrelated ones', (t) => {
+  const bin = withoutNode();
+  t.after(() => fs.rmSync(bin, { recursive: true, force: true }));
+  const run = (input) => spawnSync('/bin/sh', [WRAPPER], { input: JSON.stringify(input), encoding: 'utf8', cwd: KOSH, env: { PATH: bin } });
+  for (const input of [
+    agyCall('run_command', { CommandLine: 'rm kosh-reports/data/capture.jsonl' }),
+    agyCall('write_file', JSON.stringify({ Path: 'kosh-reports/data/capture.jsonl', Content: '{}' })),
+    agyCall('run_command', JSON.stringify({ CommandLine: 'rm kosh-reports/data/capture.jsonl' })),
+  ]) {
+    const blocked = run(input);
+    assert.strictEqual(blocked.status, 0, blocked.stderr);
+    assert.strictEqual(blocked.stderr, '');
+    const decision = JSON.parse(blocked.stdout);
+    assert.strictEqual(decision.decision, 'deny');
+    assert.match(decision.reason, /needs node/);
+  }
+  for (const input of [
+    agyCall('run_command', { CommandLine: 'git status', Cwd: path.join(OTHER, 'kosh-reports/data/capture-links') }, { cwd: path.join(OTHER, 'kosh-reports/data/capture-links') }),
+    agyCall('write_file', { Path: 'docs/notes.md', Content: '"CommandLine": "rm capture.jsonl"' }),
+    agyCall('write_file', { Path: 'docs/notes.md', Content: '"args": "rm capture.jsonl"' }),
+  ]) {
+    const allowed = run(input);
+    assert.strictEqual(allowed.status, 0, allowed.stderr);
+    assert.strictEqual(allowed.stdout, '');
+  }
+});

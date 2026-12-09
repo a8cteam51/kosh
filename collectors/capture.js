@@ -1,5 +1,6 @@
 // Playwright MCP's --init-page calls `default` with each tab's page, in Node with the server's file and shell access: it only serializes site data, exposes nothing a page can call, and never throws.
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 
@@ -28,6 +29,32 @@ const reportsDir = (env = process.env, cwd = process.cwd()) => {
 const makeReportsDir = (dir) => {
   fs.mkdirSync(dir, { recursive: true });
   if (!fs.existsSync(path.join(dir, '.gitignore'))) fs.writeFileSync(path.join(dir, '.gitignore'), '*\n');
+};
+
+const PLUGIN_ROOT = path.resolve(__dirname, '..');
+const realPath = (dir) => { try { return fs.realpathSync.native(dir); } catch { return path.resolve(dir); } };
+
+// Antigravity spawns plugin MCP servers with cwd = plugin root and no project env var; a per-plugin hint file carries the active workspace.
+const workspaceHintFile = (env = process.env, root = PLUGIN_ROOT) => {
+  if (env.KOSH_WORKSPACE_FILE) return env.KOSH_WORKSPACE_FILE;
+  const uid = typeof process.getuid === 'function' ? `${process.getuid()}-` : '';
+  const key = crypto.createHash('sha256').update(realPath(root)).digest('hex').slice(0, 12);
+  return path.join(os.tmpdir(), `kosh-workspace-${uid}${key}.json`);
+};
+
+const captureCwd = (env = process.env, cwd = process.cwd(), root = PLUGIN_ROOT) => {
+  if (env.KOSH_REPORTS_DIR || env.CLAUDE_PROJECT_DIR) return cwd;
+  if (realPath(cwd) !== realPath(root)) return cwd;
+  try {
+    const file = workspaceHintFile(env, root);
+    const stat = fs.lstatSync(file);
+    if (stat.isSymbolicLink() || (typeof process.getuid === 'function' && stat.uid !== process.getuid())) return cwd;
+    const { workspace } = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (typeof workspace === 'string' && path.isAbsolute(workspace) && realPath(workspace) !== realPath(root) && fs.statSync(workspace).isDirectory()) {
+      return workspace;
+    }
+  } catch {}
+  return cwd;
 };
 
 const captureFile = (env = process.env, cwd = process.cwd()) => {
@@ -328,6 +355,8 @@ const browserOf = (page) => {
 };
 
 exports.captureFile = captureFile;
+exports.captureCwd = captureCwd;
+exports.workspaceHintFile = workspaceHintFile;
 exports.reportsDir = reportsDir;
 exports.makeReportsDir = makeReportsDir;
 exports.CAPTURE_NAME = CAPTURE_NAME;
@@ -343,7 +372,7 @@ exports.siteHost = siteHost;
 
 exports.default = async ({ page }) => {
   try {
-    const write = writerFor(captureFile());
+    const write = writerFor(captureFile(process.env, captureCwd()));
     const browser = browserOf(page);
     // A popup loads before its tab's wall is on, so one that opened on another host is closed before the model can select it.
     const wall = wallOf(page);

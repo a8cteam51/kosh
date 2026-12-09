@@ -1,0 +1,20 @@
+{
+  "mcpServers": {
+    "playwright": {
+      "command": "npx",
+      "args": [
+        "@playwright/mcp@0.0.82",
+        "--isolated",
+        "--no-webmcp",
+        "--init-script",
+        "${PLUGIN_ROOT}/collectors/kosh.js",
+        "--init-page",
+        "${PLUGIN_ROOT}/collectors/capture.js",
+        "--output-dir",
+        "${PLUGIN_DATA}/playwright-mcp",
+        "--output-max-size",
+        "20000000"
+      ]
+    }
+  }
+}
