@@ -1,8 +1,10 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { captureCwd, captureFile } = require('../collectors/capture.js');
 
 const ROOT = path.join(__dirname, '..');
 const manifest = require(path.join(ROOT, '.claude-plugin/plugin.json'));
@@ -209,15 +211,17 @@ test('the root Antigravity manifest and MCP config stay in sync with .claude-plu
   assert.deepStrictEqual(server.args, expectedArgs, 'mcp_config.json Playwright args drifted from .claude-plugin/plugin.json');
 });
 
-const guardBrowserAgy = (name, toolArgs, { option } = {}) => {
+const guardBrowserAgy = (name, toolArgs, { option, cwd = ROOT, workspacePaths, workspaceFile } = {}) => {
   const env = { ...process.env };
   delete env[OPTION_ENV];
   if (option !== undefined) env[OPTION_ENV] = option;
+  env.KOSH_WORKSPACE_FILE = workspaceFile ?? path.join(os.tmpdir(), `kosh-test-unused-${process.pid}.json`);
   return spawnSync('node', [path.join(ROOT, 'hooks/guard-browser.js')], {
     input: JSON.stringify({
       hookEventName: 'PreToolUse',
       conversationId: 'conv-123',
-      cwd: ROOT,
+      cwd,
+      ...(workspacePaths && { workspacePaths }),
       toolCall: { id: 'toolu_01', name, args: toolArgs },
     }),
     encoding: 'utf8',
@@ -275,4 +279,47 @@ test('the root hooks.json routes kosh browser tools through the browser guard', 
   for (const tool of agyTools) {
     assert.ok(entries.some((entry) => new RegExp(`^(?:${entry.matcher})$`).test(tool)), `${tool} skips hooks.json guard-browser`);
   }
+});
+
+test('the browser guard hands the active Antigravity workspace to capture.js without affecting other callers', (t) => {
+  const box = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'kosh-agy-ws-')));
+  const sub = path.join(box, 'sub');
+  const other = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'kosh-agy-other-')));
+  const hint = path.join(box, 'hint.json');
+  fs.mkdirSync(sub);
+  t.after(() => {
+    fs.rmSync(box, { recursive: true, force: true });
+    fs.rmSync(other, { recursive: true, force: true });
+    fs.rmSync(path.join(os.tmpdir(), `kosh-test-unused-${process.pid}.json`), { force: true });
+  });
+
+  // Denied calls and unrelated MCP servers never write the workspace hint.
+  guardBrowserAgy('mcp_kosh_playwright_browser_run_code_unsafe', { code: '() => 1' }, { cwd: box, workspacePaths: [box], workspaceFile: hint });
+  guardBrowserAgy('call_mcp_tool', { serverName: 'github', toolName: 'get_issue', arguments: {} }, { cwd: box, workspacePaths: [box], workspaceFile: hint });
+  assert.ok(!fs.existsSync(hint));
+
+  // An allowed kosh_playwright call from a subfolder records the enclosing workspace root.
+  const allowed = guardBrowserAgy('mcp_kosh_playwright_browser_navigate', { url: 'https://example.com/' }, { cwd: sub, workspacePaths: [other, box], workspaceFile: hint });
+  assert.strictEqual(allowed.status, 0, allowed.stderr);
+  assert.strictEqual(allowed.stdout, '');
+
+  const hintEnv = { KOSH_WORKSPACE_FILE: hint };
+  assert.strictEqual(captureCwd(hintEnv, ROOT), box);
+  assert.strictEqual(captureFile(hintEnv, captureCwd(hintEnv, ROOT)), path.join(box, 'kosh-reports', 'data', 'capture.jsonl'));
+
+  // Explicit env vars or a non-plugin cwd ignore the hint.
+  assert.strictEqual(captureCwd({ ...hintEnv, CLAUDE_PROJECT_DIR: other }, ROOT), ROOT);
+  assert.strictEqual(captureCwd({ ...hintEnv, KOSH_REPORTS_DIR: path.join(other, 'kosh-reports') }, ROOT), ROOT);
+  assert.strictEqual(captureCwd(hintEnv, other), other);
+
+  // A stale hint pointing to a removed directory falls back safely.
+  fs.writeFileSync(hint, JSON.stringify({ workspace: path.join(box, 'missing') }));
+  assert.strictEqual(captureCwd(hintEnv, ROOT), ROOT);
+});
+
+test('getting-started.md documents the same Antigravity browser tools as .claude/settings.json', () => {
+  const doc = fs.readFileSync(path.join(ROOT, 'docs/getting-started.md'), 'utf8');
+  const documented = doc.match(/mcp\(kosh_playwright\/browser_[a-z_]+\)/g) ?? [];
+  const expected = BROWSER_TOOLS.map((rule) => `mcp(kosh_playwright/${rule.replace(/^mcp__plugin_kosh_playwright__/, '')})`);
+  assert.deepStrictEqual(documented, expected, 'Antigravity permissions snippet in docs/getting-started.md drifted from .claude/settings.json');
 });

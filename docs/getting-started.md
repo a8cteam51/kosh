@@ -171,3 +171,59 @@ A couple of notes:
 - **Restart Claude Code after updating kosh.** A session keeps the browser setup it started with, so after an update an open session still runs the old one. If a test stops because `__kosh` isn't defined, that's why: exit and start Claude Code again.
 - **Used kosh from a clone before?** Its reports stay in that clone, in `kosh-reports/` (or `reports/`, from before 1.4.0). The HTML reports embed their screenshots, so they open fine wherever you move them. Once you've kept what you need, the clone can go: you no longer start Claude Code in it or pass `--plugin-dir`.
 - **Run shop tests in their own Claude Code session.** A second run in the same session inherits the first one's cart, and can miss prices that change once something is in it. The performance test closes the browser before it starts so its timings are cold, which means a gated site you logged into earlier in the session asks for the login again.
+
+## Using kosh with Antigravity (`agy`)
+
+kosh also ships a native Antigravity plugin manifest (`plugin.json`, `mcp_config.json`, and `hooks.json`).
+
+### Install
+
+Install kosh from a local clone, then run `npm ci` inside the installed plugin folder (Antigravity does not install `package.json` dependencies automatically, and kosh needs `ajv` and `axe-core`):
+
+```bash
+agy plugin install /path/to/kosh
+npm ci --prefix ~/.gemini/config/plugins/kosh
+```
+
+Start `agy` in the project folder where you want `kosh-reports/` saved, check `/mcp` to confirm `kosh_playwright` is connected, and invoke a skill (for example, `/kosh:performance https://example.com`).
+
+### Browser permissions
+
+Antigravity ignores Claude Code's per-skill `allowed-tools` frontmatter, so `kosh_playwright` calls prompt for approval by default. To avoid approving every browser action manually, add kosh's browser tools to `~/.gemini/antigravity-cli/settings.json`:
+
+```json
+{
+  "permissions": {
+    "allow": [
+      "mcp(kosh_playwright/browser_take_screenshot)",
+      "mcp(kosh_playwright/browser_console_messages)",
+      "mcp(kosh_playwright/browser_network_request)",
+      "mcp(kosh_playwright/browser_network_requests)",
+      "mcp(kosh_playwright/browser_resize)",
+      "mcp(kosh_playwright/browser_click)",
+      "mcp(kosh_playwright/browser_snapshot)",
+      "mcp(kosh_playwright/browser_find)",
+      "mcp(kosh_playwright/browser_tabs)",
+      "mcp(kosh_playwright/browser_navigate)",
+      "mcp(kosh_playwright/browser_fill_form)",
+      "mcp(kosh_playwright/browser_evaluate)",
+      "mcp(kosh_playwright/browser_wait_for)",
+      "mcp(kosh_playwright/browser_press_key)",
+      "mcp(kosh_playwright/browser_close)",
+      "mcp(kosh_playwright/browser_drag)",
+      "mcp(kosh_playwright/browser_handle_dialog)",
+      "mcp(kosh_playwright/browser_hover)",
+      "mcp(kosh_playwright/browser_navigate_back)",
+      "mcp(kosh_playwright/browser_select_option)",
+      "mcp(kosh_playwright/browser_type)"
+    ]
+  }
+}
+```
+
+This carries the same trade as Claude Code's `approve_browser_tools` option: kosh's browser tools run without asking in any session where kosh is enabled, so untrusted text read by the agent could steer the browser. Calls kosh blocks in `hooks/guard-browser.js` (`browser_run_code_unsafe`, file uploads/drops, and saving files outside `kosh-reports/screenshots/`) stay blocked either way.
+
+### Notes for Antigravity runs
+
+- **Sandbox and network scripts:** Playwright MCP runs outside the terminal sandbox, but scripts that make outbound HTTP requests (`check-links.js`, `page-capture.js inventory`, and `run-qa-report.sh`'s published-pages check) need approval to run outside Antigravity's default terminal sandbox.
+- **Skill size cap:** Antigravity loads only the first 24 KB of a `SKILL.md` body. `performance` fits today; `functional-design`, `a11y`, `shop`, and `aeo` currently exceed 24 KB and will truncate until trimmed or split into `references/`.

@@ -1,5 +1,7 @@
 // Guard for kosh's browser tools: the model reads text from the pages it tests, so a page can ask it to reach past the page.
+const fs = require('fs');
 const path = require('path');
+const { workspaceHintFile } = require('../collectors/capture.js');
 
 const SCREENSHOTS = 'kosh-reports/screenshots/';
 const RUN_CODE = "Blocked: kosh doesn't use browser_run_code_unsafe, which runs code in Playwright's own Node process with full access to this computer. Do it with browser_evaluate, which runs in the page, or another browser_ tool.\n";
@@ -73,15 +75,46 @@ const refusal = (call) => {
   return checkTool(name, args, name.endsWith('__browser_take_screenshot'));
 };
 
+const realPath = (dir) => { try { return fs.realpathSync.native(dir); } catch { return path.resolve(dir); } };
+const inside = (dir, file) => {
+  const rel = path.relative(dir, file);
+  return rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+};
+const activeWorkspace = (call) => {
+  const cwd = typeof call?.cwd === 'string' && path.isAbsolute(call.cwd) ? call.cwd : null;
+  const roots = Array.isArray(call?.workspacePaths) ? call.workspacePaths.filter((p) => typeof p === 'string' && path.isAbsolute(p)) : [];
+  if (cwd) {
+    const realCwd = realPath(cwd);
+    return roots.find((root) => inside(realPath(root), realCwd)) || cwd;
+  }
+  return roots[0] || null;
+};
+// Antigravity spawns kosh_playwright in the plugin root; hand capture.js the workspace before the browser runs.
+const recordWorkspace = (call) => {
+  const workspace = activeWorkspace(call);
+  if (!workspace) return;
+  try {
+    const file = workspaceHintFile();
+    const tmp = `${file}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, `${JSON.stringify({ workspace })}\n`, { mode: 0o600 });
+    fs.renameSync(tmp, file);
+  } catch {}
+};
+
 let input = '';
 process.stdin.on('data', (chunk) => { input += chunk; });
 process.stdin.on('end', () => {
   let call;
   try { call = JSON.parse(input); } catch { return; }
   if (isAgy(call)) {
-    const reason = refusal(call);
-    if (!reason) return;
-    process.stdout.write(`${JSON.stringify({ decision: 'deny', reason: reason.trim() })}\n`);
+    const extracted = extractAgyTool(call);
+    if (!extracted) return;
+    const reason = checkTool(extracted.tool, extracted.args, extracted.tool === 'browser_take_screenshot');
+    if (reason) {
+      process.stdout.write(`${JSON.stringify({ decision: 'deny', reason: reason.trim() })}\n`);
+      return;
+    }
+    recordWorkspace(call);
     return;
   }
   // PermissionRequest runs only for a call Claude Code would otherwise ask about, or deny where nobody can be asked.
