@@ -47,15 +47,30 @@ test('performance skill report examples validate against the performance schema'
 });
 
 // A run can't always read the schema, so the skill names these values itself.
-test('functional-design skill names exactly the categories and outcomes the functional schema allows', () => {
-  const text = fs.readFileSync(path.join(ROOT, 'skills', 'functional-design', 'SKILL.md'), 'utf8');
-  const schema = JSON.parse(fs.readFileSync(path.join(ROOT, 'schemas', 'qa-report-functional-schema.json'), 'utf8'));
-  const allowed = { category: schema.definitions.finding.properties.category.enum, outcome: schema.properties.explorationPass.items.properties.outcome.enum };
-  for (const [field, values] of Object.entries(allowed)) {
-    const [, after] = text.split(`\`${field}\` is one of`);
-    assert.ok(after, `the skill never says which values \`${field}\` takes`);
-    const named = [...after.split(';')[0].matchAll(/`([^`]+)`/g)].map((match) => match[1]);
-    assert.deepEqual(named, values, `\`${field}\``);
+for (const [skill, type] of [['functional-design', 'functional'], ['shop', 'shop']]) {
+  test(`${skill} skill names exactly the enums the ${type} schema allows`, () => {
+    const text = fs.readFileSync(path.join(ROOT, 'skills', skill, 'SKILL.md'), 'utf8');
+    const schema = JSON.parse(fs.readFileSync(path.join(ROOT, 'schemas', `qa-report-${type}-schema.json`), 'utf8'));
+    const allowed = {
+      category: schema.definitions.finding.properties.category.enum,
+      outcome: schema.properties.explorationPass.items.properties.outcome.enum,
+      ...(type === 'shop' && { type: schema.properties.shop.properties.productsTested.items.properties.type.enum }),
+    };
+    for (const [field, values] of Object.entries(allowed)) {
+      const [, after] = text.split(`\`${field}\` is one of`);
+      assert.ok(after, `the skill never says which values \`${field}\` takes`);
+      const named = [...after.split(';')[0].matchAll(/`([^`]+)`/g)].map((match) => match[1]);
+      assert.deepEqual(named, values, `\`${field}\``);
+    }
+  });
+}
+
+test('shop skill report examples validate against the shop schema', () => {
+  const examples = fences(path.join(ROOT, 'skills', 'shop', 'SKILL.md'), 'json').filter((f) => f.code.includes('"websiteName"'));
+  assert.ok(examples.length > 0, 'no report example found in the shop skill');
+  for (const example of examples) {
+    const report = JSON.parse(example.code.replace('"YYYY-MM-DDTHH:MM:SSZ"', '"2026-01-01T00:00:00Z"'));
+    assert.deepEqual(validate(report, 'shop'), [], `example at SKILL.md:${example.line}`);
   }
 });
 

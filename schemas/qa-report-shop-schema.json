@@ -4,10 +4,10 @@
   "description": "Schema for the kosh shop report — a guest shopping-journey QA test of a WooCommerce (or other commerce) store, walking catalog → product → cart → checkout. The run always stops before payment submission; no order is ever placed. Reuses the common QA report frame (url / websiteName / timestamp / issues) so it renders through the standard QA renderer in scripts/generate-report.js — there is no shop-specific renderer.",
   "type": "object",
   "required": ["url", "websiteName", "timestamp", "environment", "testMethodology", "visitedPages", "shop", "explorationPass", "issues"],
+  "additionalProperties": false,
   "properties": {
     "url": {
-      "type": "string",
-      "format": "uri",
+      "$ref": "#/definitions/webUrl",
       "description": "The homepage URL the test started from."
     },
     "websiteName": {
@@ -76,7 +76,7 @@
     "environment": {
       "type": "string",
       "enum": ["local", "development", "staging", "production"],
-      "description": "Environment the store was running in during the test. Determined from $ARGUMENTS or inferred from the URL. Defaults to production. Drives how payment-gateway test-mode indicators are reported: expected on local/development, flagged on staging, critical on production."
+      "description": "Environment the store was running in during the test. Provided in the invocation or inferred from the URL; defaults to production. Drives how payment-gateway test-mode indicators are reported: expected on local/development, flagged on staging, critical on production."
     },
     "testMethodology": {
       "type": "string",
@@ -85,7 +85,7 @@
     "visitedPages": {
       "type": "array",
       "minItems": 4,
-      "items": { "type": "string", "format": "uri" },
+      "items": { "$ref": "#/definitions/webUrl" },
       "description": "URLs of every page visited during the journey: homepage, shop/catalog archive, both product pages, cart, and checkout. A store whose homepage is also its catalog still clears the minimum of 4. Example: https://example.com/shop/",
       "examples": [
         [
@@ -107,21 +107,18 @@
         "platform": {
           "type": "string",
           "enum": ["woocommerce", "other"],
-          "description": "Commerce platform detected during the shop presence check. 'other' means commerce markers were present but WooCommerce signals were not — the journey ran with generic selectors."
+          "description": "Commerce platform. 'other' when the store isn't WooCommerce and the journey walked its equivalent controls."
         },
         "shopUrl": {
-          "type": "string",
-          "format": "uri",
-          "description": "Discovered catalog/archive URL, verified by body class rather than assumed from convention."
+          "$ref": "#/definitions/webUrl",
+          "description": "Discovered catalog/archive URL after any redirects, verified by body class or product links rather than assumed from convention."
         },
         "cartUrl": {
-          "type": "string",
-          "format": "uri",
+          "$ref": "#/definitions/webUrl",
           "description": "Discovered cart URL."
         },
         "checkoutUrl": {
-          "type": "string",
-          "format": "uri",
+          "$ref": "#/definitions/webUrl",
           "description": "Discovered checkout URL."
         },
         "implementation": {
@@ -143,7 +140,7 @@
             "required": ["url", "name", "type"],
             "additionalProperties": false,
             "properties": {
-              "url": { "type": "string", "format": "uri" },
+              "url": { "$ref": "#/definitions/webUrl" },
               "name": { "type": "string" },
               "type": {
                 "type": "string",
@@ -205,7 +202,7 @@
           },
           "referredTo": {
             "type": "string",
-            "description": "For out-of-scope outcomes, the kosh test that covers this territory — e.g. /kosh:a11y, /kosh:performance, /kosh:functional-design."
+            "description": "For out-of-scope outcomes, the kosh test that covers this territory, e.g. a11y, performance or functional-design."
           }
         }
       }
@@ -240,6 +237,12 @@
     }
   },
   "definitions": {
+    "webUrl": {
+      "type": "string",
+      "format": "uri",
+      "pattern": "^https?://",
+      "description": "An http(s) URL of a page kosh navigated to. URLs observed on the site, such as a failed request's, are plain strings: a malformed one is something to report, not to fix in the JSON."
+    },
     "finding": {
       "type": "object",
       "required": ["category", "issue", "impact", "device", "pages"],
@@ -266,7 +269,7 @@
         "pages": {
           "type": "array",
           "minItems": 1,
-          "items": { "type": "string", "format": "uri" },
+          "items": { "$ref": "#/definitions/webUrl" },
           "description": "URLs where the issue was observed."
         },
         "screenshots": {

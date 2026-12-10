@@ -170,7 +170,7 @@ A couple of notes:
 - **The browser stays open** after a test finishes, so follow-up questions and focused checks don't need to start from scratch.
 - **Restart Claude Code after updating kosh.** A session keeps the browser setup it started with, so after an update an open session still runs the old one. If a test stops because `__kosh` isn't defined, that's why: exit and start Claude Code again.
 - **Used kosh from a clone before?** Its reports stay in that clone, in `kosh-reports/` (or `reports/`, from before 1.4.0). The HTML reports embed their screenshots, so they open fine wherever you move them. Once you've kept what you need, the clone can go: you no longer start Claude Code in it or pass `--plugin-dir`.
-- **Run shop tests in their own Claude Code session.** A second run in the same session inherits the first one's cart, and can miss prices that change once something is in it. The performance test closes the browser before it starts so its timings are cold, which means a gated site you logged into earlier in the session asks for the login again.
+- **Performance, functional-design and shop tests start cold.** Each closes the browser before starting so its timings, page inventory or pre-add prices aren't skewed by an earlier run's cache or cart. That means a gated site you logged into earlier in the session asks for the login again.
 
 ## Using kosh with Antigravity (`agy`)
 
@@ -228,4 +228,4 @@ This carries the same trade as Claude Code's `approve_browser_tools` option: kos
 - **Sandbox and network scripts:** Playwright MCP runs outside the terminal sandbox, but scripts that make outbound HTTP requests (`check-links.js`, `page-capture.js inventory`, and `run-qa-report.sh`'s published-pages check) need approval to run outside Antigravity's default terminal sandbox.
 - **One project at a time:** Don't run two Antigravity QA sessions in different projects simultaneously — the workspace handoff uses one hint file per installed plugin, so concurrent runs can route captures to the wrong project.
 - **Screenshots:** Relative `browser_take_screenshot` filenames currently resolve against the plugin directory rather than your project's `kosh-reports/screenshots/`, so screenshots won't be inlined into the HTML report automatically yet.
-- **Skill size cap:** Antigravity loads only the first 24 KB of a `SKILL.md` body. `performance` fits today; `functional-design`, `a11y`, `shop`, and `aeo` currently exceed 24 KB and will truncate until trimmed or split into `references/`.
+- **Skill size cap:** Antigravity loads only the first 24 KB of a `SKILL.md` body. `performance`, `functional-design`, and `shop` fit today; `a11y` and `aeo` currently exceed 24 KB and will truncate until trimmed or split into `references/`.

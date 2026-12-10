@@ -756,3 +756,35 @@ test('shop.state: a quantity of 0 reads as 0, not as unread', () => {
   const [line] = shop('woocommerce-cart', '<form class="woocommerce-cart-form"><table><tr class="cart_item"><td class="product-quantity"><input class="qty" value="0"></td></tr></table></form>').cart.lines;
   assert.strictEqual(line.quantity, 0);
 });
+
+test('shop.state: currency abbreviations with periods are not read as decimal points', () => {
+  const total = (text, settings) => shop('woocommerce-cart', `<div class="cart_totals"><table><tr><th>Total</th><td><span class="woocommerce-Price-amount amount">${text}</span></td></tr></table></div><form class="woocommerce-cart-form"></form>`, { settings }).cart.totals[0].value;
+  assert.strictEqual(total('Rs. 50'), 50);
+  assert.strictEqual(total('Rs. 50', { currency: { decimalSeparator: '.' } }), 50);
+  assert.strictEqual(total('50,50 kr.'), 50.5);
+  assert.strictEqual(total('1\u202f234,56 €'), 1234.56);
+});
+
+test('shop.state: hyphenated labels are not negative, and a wrapped minus sign still is', () => {
+  const row = (td) => shop('woocommerce-cart', `<form class="woocommerce-cart-form"></form><div class="cart_totals"><table><tr><th>Row</th><td>${td}</td></tr></table></div>`).cart.totals[0].value;
+  assert.strictEqual(row('<ul id="shipping_method"><li><input type="hidden"><label>Express - <span class="woocommerce-Price-amount amount">$10.00</span></label></li></ul>'), 10);
+  assert.strictEqual(row('-<strong><span class="woocommerce-Price-amount amount">$10.00</span></strong>'), -10);
+});
+
+test('shop.state: an empty classic cart still reads as classic, and blocks totals skip wrapper items without a value', () => {
+  const empty = shop('woocommerce-cart', '<div class="wc-empty-cart-message"><p class="cart-empty woocommerce-info">Your cart is currently empty.</p></div>');
+  assert.strictEqual(empty.implementation, 'classic');
+  assert.deepStrictEqual(empty.cart, { lines: [], totals: [] });
+
+  const blocks = shop('woocommerce-cart', `<div class="wp-block-woocommerce-cart">
+    <div class="wc-block-components-totals-item"><span class="wc-block-components-totals-item__label">Add a coupon</span></div>
+    <div class="wc-block-components-totals-item"><span class="wc-block-components-totals-item__label">Total</span><span class="wc-block-formatted-money-amount wc-block-components-totals-item__value">$24.00</span></div>
+  </div>`);
+  assert.deepStrictEqual(blocks.cart.totals, [{ label: 'Total', text: '$24.00', value: 24 }]);
+});
+
+test('shop.state: busy during an ajax add-to-cart, not over a visibility-hidden overlay, and safe on odd product-type classes', () => {
+  assert.strictEqual(shop('single-product', '<button class="single_add_to_cart_button loading">Add to cart</button>').busy, true);
+  assert.strictEqual(shop('woocommerce-cart', '<div class="blockUI blockOverlay" style="visibility: hidden"></div>').busy, false);
+  assert.strictEqual(shop('single-product custom_product-type-foo').productType, null);
+});

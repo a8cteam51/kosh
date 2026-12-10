@@ -85,20 +85,25 @@ for (const timestamp of ['2026-09-22T17:41:30Z', '2026-09-22T17:41:30.123Z', '20
   test(`timestamp ${timestamp} is a date-time`, () => assert.deepEqual(validate(shopReport((r) => { r.timestamp = timestamp; }), 'shop'), []));
 }
 
-for (const [field, value, format] of [
-  ['timestamp', 'YYYY-MM-DDTHH:MM:SSZ', 'date-time'],
-  ['timestamp', '2026-13-01T00:00:00Z', 'date-time'],
-  ['timestamp', '2026-02-30T00:00:00Z', 'date-time'],
-  ['timestamp', '2026-02-29T00:00:00Z', 'date-time'],
-  ['timestamp', '2026-09-22T24:00:00Z', 'date-time'],
-  ['timestamp', '2026-09-22', 'date-time'],
-  ['url', '/shop/', 'uri'],
-  ['url', ' https://example.com/ ', 'uri'],
+for (const [field, value, errors] of [
+  ['timestamp', 'YYYY-MM-DDTHH:MM:SSZ', ['/timestamp must match format "date-time"']],
+  ['timestamp', '2026-13-01T00:00:00Z', ['/timestamp must match format "date-time"']],
+  ['timestamp', '2026-02-30T00:00:00Z', ['/timestamp must match format "date-time"']],
+  ['timestamp', '2026-02-29T00:00:00Z', ['/timestamp must match format "date-time"']],
+  ['timestamp', '2026-09-22T24:00:00Z', ['/timestamp must match format "date-time"']],
+  ['timestamp', '2026-09-22', ['/timestamp must match format "date-time"']],
+  ['url', '/shop/', ['/url must match pattern "^https?://"', '/url must match format "uri"']],
+  ['url', ' https://example.com/ ', ['/url must match pattern "^https?://"', '/url must match format "uri"']],
+  ['url', 'ftp://example.com/', ['/url must match pattern "^https?://"']],
 ]) {
-  test(`${field} ${JSON.stringify(value)} is not a ${format}`, () => {
-    assert.deepEqual(validate(shopReport((r) => { r[field] = value; }), 'shop'), [`/${field} must match format "${format}"`]);
+  test(`${field} ${JSON.stringify(value)} is refused`, () => {
+    assert.deepEqual(validate(shopReport((r) => { r[field] = value; }), 'shop'), errors);
   });
 }
+
+test('a shop report with an invented top-level key is refused', () => {
+  assert.deepEqual(validate(shopReport((r) => { r.summary = 'All good.'; }), 'shop'), ['/ must NOT have additional properties: summary']);
+});
 
 test('a const mismatch names the expected value', () => {
   const issue = { criterion: 'technicalHealth', signal: 'organizationSchema', issue: 'Gap.', impact: 'Cost.', effort: 'low' };
