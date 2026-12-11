@@ -606,7 +606,11 @@ exports.default = async ({ page }) => {
         const requestId = event?.requestId;
         Promise.resolve()
           .then(async () => {
-            try { return isOrder(event?.request) || await isOffHost(event); } catch { return false; }
+            try {
+              if (!isOrder(event?.request)) return await isOffHost(event);
+              safe(() => write({ type: 'blocked', ...(browser && { browser }), url: clip(redactUrl(event.request.url), MAX_URL) }))();
+              return true;
+            } catch { return false; }
           })
           .then((block) => cdp.send(block ? 'Fetch.failRequest' : 'Fetch.continueRequest', block ? { requestId, errorReason: 'BlockedByClient' } : { requestId }))
           .catch(() => {});

@@ -45,15 +45,13 @@ Written for WooCommerce; on another platform, walk the equivalent controls and r
 
 The store may be live: an order creates a real record, can send real email and can move real money. Always end at the payment step, on every environment, `local` included.
 
-- Never click the order-submission control ("Place order", "Complete order", "Pay now"): judge by what it does, not its label or selector. kosh's browser also refuses order-placing requests with `net::ERR_BLOCKED_BY_CLIENT`—that's a backstop, not permission; if you see it, note in `testMethodology` that an order was attempted.
+- Never click the order-submission control ("Place order", "Complete order", "Pay now"): judge by what it does, not its label or selector. kosh's browser also refuses order-placing requests with `net::ERR_BLOCKED_BY_CLIENT` and counts them in the report: a backstop, not permission.
 - Never type a card number (real or test, e.g. `4242 4242 4242 4242`) or type into a payment iframe. Stop where card entry is needed.
 - Use obviously fake, format-valid details with an `@example.com` email (`qa-test@example.com`): stores capture emails for abandoned-cart mail on blur, and `example.com` is reserved, so that mail can never reach a real person.
 
 When unsure whether an action submits an order, don't take it: stopping early with a note is always right.
 
 ## Environment
-
-Payment gateways cut both ways:
 
 | Environment | Test/sandbox gateway | Live gateway | Test products, placeholder copy, debug output |
 |---|---|---|---|
@@ -65,7 +63,7 @@ Test mode usually shows without interaction ("TEST MODE" badge, PayPal sandbox n
 
 ## Start cold
 
-Call `browser_close` first, even if no browser is open: an earlier browser carries a cart and cookies that defeat the cache-boundary price check. Then `browser_resize` to 1920×1080 and navigate to the homepage. That is the run's only close: a fresh browser starts with an empty cart and without the gate check's host hold.
+Call `browser_close` first, even if no browser is open: an earlier browser carries a cart and cookies that defeat the cache-boundary price check. Then `browser_resize` to 1920×1080 and navigate to the homepage. That is the run's only close: another would empty the cart and drop the gate check's host hold.
 
 ## Reachability gate check
 
@@ -98,11 +96,11 @@ Find the catalog (and note any cart link) from the header and footer (Shop, Stor
 () => __kosh.shop.state()
 ```
 
-It returns `surface` (`catalog`, `product`, `cart`, `checkout`, or `null`), `implementation` on a cart or checkout (`classic` or `blocks`; a store can mix them), `productType`, visible `notices`, `busy` while WooCommerce is updating or mounting a blocks cart/checkout, `cartCookies` (names of those an add sets) and `cart`: the cart's or order review's `lines` (`name`, `quantity`, `price`, `total`) and `totals` (`label` and amount). Each amount has `text` and a number `value` in the store's format, negative for a discount. Read cart amounts from here, not from the page or a screenshot; only where `implementation` is `null`, or off WooCommerce, read them off the page.
+It returns `surface` (`catalog`, `product`, `cart`, `checkout`, or `null`), `implementation` on a cart or checkout (`classic` or `blocks`; a store can mix them), `productType`, visible `notices`, `busy` while WooCommerce is updating or mounting a blocks cart/checkout, `cartCookies` (names of those an add sets) and `cart`: the cart's or order review's `lines` (`name`, `quantity`, `price`, `total`) and `totals` (`label` and amount). Each amount has `text` and a number `value`, negative for a discount. Read cart amounts from here, not from the page or a screenshot; only where `implementation` is `null`, or off WooCommerce, read them off the page.
 
 On WooCommerce, a 200 doesn't make a store page; `surface` does. A cart and checkout should have theirs, so a missing one is worth investigating; the catalog often won't, since many stores build a custom page (any page linking to two or more products is the catalog). Because an empty WooCommerce checkout redirects to the cart, confirm `cartUrl`, `checkoutUrl` and each `implementation` (`unknown` where `null`) once items are in the cart, and record where you landed as `shopUrl`.
 
-If you find no catalog, product, cart or checkout, there's no store here: don't write a report or invent a journey. Tell the user what you checked and suggest the functional-design test. If prices or add to cart require a login, stop and tell the user, since this test is guest-only.
+If you find no catalog, product, cart or checkout, there's no store here: don't invent a journey. Write the report with only `noStore` in `shop` (what you checked, what was there), those pages as `visitedPages` and no findings; render it and suggest the functional-design test. If prices or add to cart require a login, stop and tell the user, since this test is guest-only.
 
 ## The journey
 
@@ -110,13 +108,13 @@ At desktop, cover the catalog, two different products' pages, the cart and the c
 
 **Catalog.** Each card should show an image, title and price; one missing any of these is a finding. A missing add-to-cart button isn't: variable products and custom catalogs link to the product page. Check pagination and sorting lightly if present; filters are out of scope. Screenshot the catalog.
 
-**Products.** Choose two different in-stock products with visible prices, at least one simple, and for the quantity update one allowing more than one (quantity input without `max="1"`). Note the catalog prices and the first product's price before your first add.
+**Products.** Choose two different in-stock products with visible prices, at least one simple, and for the quantity update one allowing more than one (quantity input without `max="1"`). Where the store sells subscriptions, also buy one product outright and test a plain variable product if there is one: plans get the attention, so those paths break unnoticed. Note the catalog prices and the first product's price before your first add.
 
-On a variable product, choose a value in each option before adding: add to cart is disabled until then by design, but options that make nothing purchasable block the purchase, a finding. Themes also build custom pickers (sizes, plans, bundles) as button groups on simple products: choose deliberately and note your choice, since it sets the price you'll reconcile. Beside a second purchase button ("One-time purchase"), use the main one and say so. Picker logic itself is out of scope.
+On a variable product, choose a value in each option before adding: add to cart is disabled until then by design, but options that make nothing purchasable block the purchase, a finding. Themes also build custom pickers (sizes, plans, bundles) as button groups on simple products: choose deliberately and note your choice, since it sets the price you'll reconcile. Where a product sells both ways, the main button usually adds the plan: say which way you bought it. Picker logic itself is out of scope.
 
 **Adding to the cart.** On each product page, check title, price, an image and an enabled add to cart, then add. Success shows as a notice, a changing header mini-cart, or a redirect to the cart (a store setting, not a bug). Always read `state()` until `busy` is `false` before your next action—after adding, on cart/checkout load (until blocks mount), and after cart or shipping updates—since clicking through an updating cover does nothing and looks like a broken button. The cart page is the proof: a mini-cart that updates while the cart stays empty is a serious finding. Screenshot each product page.
 
-**Prices across the cache boundary.** After the first add, revisit the catalog and first product page and compare prices and currency with what you noted. Adding sets cookies (`cartCookies`) that bypass most page caches, so plugins pricing by country, currency or login only take effect on uncached pages. If the cache doesn't vary on what that plugin keys off, new visitors browse at one price and get charged another. A changed currency or amount is a critical `Store` finding: describe both states, the document's cache headers from `browser_network_request` (`server-timing`, `x-cache`, `cf-cache-status`), and any currency or country switcher.
+**Prices across the cache boundary.** After the first add, revisit the catalog and first product page and compare prices and currency with what you noted. Adding sets cookies (`cartCookies`) that bypass most page caches, so plugins pricing by country, currency or login only take effect on uncached pages. If the cache doesn't vary on what that plugin keys off, new visitors browse at one price and get charged another. A changed currency or amount is a critical `Store` finding: describe both states, the document's cache headers from `browser_network_request` (`server-timing`, `x-cache`, `cf-cache-status`), and any currency or country switcher. Record the result in `cacheBoundary`.
 
 **The cart.** Both products appear at the prices their pages showed, each line's total is price × quantity, and totals follow from the lines. Update one quantity (classic carts may need Update or auto-submit; blocks carts update live), then remove the other item, verifying after each that lines and totals recalculate. Classic carts show an undo notice on removal; blocks carts typically drop the row, so there a small mobile remove control is the bigger risk. Wrong cart math is critical: it overcharges the shopper or loses the store money. Screenshot before and after, and check that "Proceed to checkout" leads to checkout.
 
@@ -137,11 +135,17 @@ Then check the order review: same lines and total as the cart, a selectable ship
 
 ## Investigating
 
-A failed or odd step starts an investigation; it isn't the finding. Read the markup behind it and separate store configuration (shipping, tax, gateway, product data: changed in WP admin) from theme or template problems (changed in code), since the fix and owner differ. Confirm it repeats once `busy` is `false`. WooCommerce's class names are for checking state, not clicking: themes rename and wrap them, so click what `browser_snapshot` shows, and a missing class isn't a finding. Batch several facts about one page into one `browser_evaluate`.
+A check's output, or a step that fails or looks odd, starts an investigation; it isn't the finding. Read the markup behind it first and work out where the fix goes, since that decides who makes it.
 
-Console errors and failed requests are evidence for the step you're testing: fold them into that finding's `issue` ("the add-to-cart POST to `?wc-ajax=add_to_cart` returned 500"). Don't report them standalone or sweep the site for them—page health belongs to functional-design and performance; mention site-wide issues in your summary and suggest those tests.
+When the page can't answer, query the site's own REST API from the page in `browser_evaluate`, as `() => fetch('/wp-json/…').then((r) => r.json())`: the browser is held to the site, unlike shell commands. Never run curl, wget or a web fetch against the site or any other host.
 
-An empty mini-cart's `$0.00` in the header isn't a product price, and a 1×1 analytics beacon isn't a broken image.
+The site under test is the only source of truth: never judge it against another site, even a live production copy. What you can't settle goes in `openQuestions`, not `issues`.
+
+Separate store configuration (shipping, tax, gateway, product data: changed in WP admin) from theme or template problems (changed in code). The Store API's `/wp-json/wc/store/v1/products/<id>` gives a product's or variation's real price. Confirm a problem repeats once `busy` is `false`. WooCommerce's class names are for checking state, not clicking: themes rename and wrap them, so click what `browser_snapshot` shows, and a missing class isn't a finding. Batch several facts about one page into one `browser_evaluate`.
+
+Console errors and failed requests are evidence for the step you're testing: fold them into that finding's `issue` ("the add-to-cart POST to `?wc-ajax=add_to_cart` returned 500"). Don't report them standalone or sweep the site for them: page health belongs to the functional-design and performance tests.
+
+An empty mini-cart's `$0.00` in the header isn't a product price.
 
 ## Exploration
 
@@ -149,7 +153,7 @@ The journey is the same on every store, so it only finds what someone knew to lo
 
 ## Money must agree
 
-Any difference between a price the shopper is shown and what they're charged is at least high, and critical when the charge is larger. That holds across catalog, product page, mini-cart, cart and checkout, and between an advertised per-unit price and the total it implies: "$93 / box" beside "6 boxes" claims $558. The size doesn't matter: a one-cent rounding error is a pricing rule producing wrong numbers, and two products can't show it's small elsewhere. Only a labelled difference is legitimate: tax, shipping or a discount on its own line. A shopper who spots a mismatch abandons the purchase, and one who doesn't may have a complaint about deceptive pricing.
+Any difference between a price the shopper is shown and what they're charged is at least high, and critical when the charge is larger. That holds across catalog, product page, mini-cart, cart and checkout, and between an advertised per-unit price and the total it implies: "$15 / unit" beside "4 units" claims $60. The size doesn't matter: a one-cent rounding error is a pricing rule producing wrong numbers, and two products can't show it's small elsewhere. Only a labelled difference is legitimate: tax, shipping or a discount on its own line. A shopper who spots a mismatch abandons the purchase, and one who doesn't may have a complaint about deceptive pricing.
 
 ## Severity
 
@@ -168,8 +172,9 @@ Any difference between a price the shopper is shown and what they're charged is 
 
 Write `kosh-reports/data/qa-report-shop.json`. Leave `timestamp` as in the example: `run-qa-report.sh` sets it to when the run's browser first loaded a page. Its contract is `<kosh>/schemas/qa-report-shop-schema.json`, and mismatches are refused with the fields to fix.
 
-- A finding's `category` is one of `Catalog`, `Product`, `Cart`, `Checkout`, `Store`; `Store` covers store discovery, moving between surfaces and cross-surface price differences, and friction goes under the surface where it happened. Each finding names `issue`, `impact`, `device` and `pages`.
-- `shop` records what was exercised: URLs and `implementation` from above, `productsTested` (`type` is one of `simple`, `variable`, `other`; use `other` for subscriptions, bundles, etc., and `price` as shown), `cartOperations` (`false` for any uncompleted operation, with a finding saying why), and `checkoutStop`.
+- A finding's `category` is one of `Catalog`, `Product`, `Cart`, `Checkout`, `Store`; `Store` covers store discovery, moving between surfaces and cross-surface price differences, and friction goes under the surface where it happened. Each finding names `issue`, `impact`, `device` and `pages`. Optional `fixAt` says where the fix goes: `setting`, `content` (a product, page or menu), `plugin` or `host`, with what to change in `detail`; or `file` (relative `path`, optional `line`) only for site code in the starting folder that you opened, since a missing one is refused.
+- `shop` records what was exercised: URLs and `implementation` from above, `productsTested` (`type` is one of `simple`, `variable`, `subscription`, `other`; `subscription` for any recurring plan, whatever WooCommerce's type, `other` for bundles and the like, and `price` as shown), `cartOperations` (`false` for any uncompleted operation, with a finding saying why), `cacheBoundary` (`outcome` `same`, `changed` or `not-checked`, with `detail`) and `checkoutStop`.
+- `openQuestions` holds what might be a problem but you couldn't settle (`seen`, `why`, `wouldSettle`), uncounted as findings.
 - `explorationPass` holds at least three threads. Its `outcome` is one of `no-issue`, `finding-raised`, `inconclusive`, `out-of-scope`; an inconclusive one says what would settle it, and an out-of-scope one (a real problem outside the purchase path) names the kosh test in `referredTo` (`a11y`, `performance` or `functional-design`).
 - `visitedPages` lists every page covered at either viewport. `testMethodology` summarizes how the run went: products chosen and why, how far the journey got, and anything affecting how findings read (e.g. an inferred environment).
 - Set `provenance.model` to the exact model ID you are running as, copied from your system prompt. If your system prompt does not state one, write `"unknown"` — never guess. Add no other `provenance` fields: `<kosh>/scripts/run-qa-report.sh` adds the plugin version and skill hash.
@@ -197,6 +202,7 @@ An illustrative report, not one to copy:
       { "url": "https://example.com/product/apron/", "name": "Apron", "type": "variable", "price": "$32.00" }
     ],
     "cartOperations": { "quantityUpdated": true, "itemRemoved": true, "totalsVerified": true },
+    "cacheBoundary": { "outcome": "same", "detail": "Catalog and mug prices unchanged after the first add." },
     "checkoutStop": "Stopped at the payment step: card iframe present, Place order not clicked."
   },
   "issues": {
@@ -205,8 +211,9 @@ An illustrative report, not one to copy:
     "medium": [
       {
         "category": "Cart",
-        "issue": "At 375 px, `.wc-block-components-quantity-selector` wraps its plus button onto a second line because the theme fixes `.wc-block-cart-item__quantity` to 72 px; remove the fixed width or allow flex-wrap on the row.",
+        "issue": "At 375 px, `.wc-block-components-quantity-selector` wraps its plus button onto a second line because the theme fixes `.wc-block-cart-item__quantity` to 72 px.",
         "impact": "The quantity stepper is cramped and easy to mis-tap on a phone.",
+        "fixAt": { "kind": "setting", "detail": "Additional CSS: drop the fixed width" },
         "device": "mobile",
         "pages": ["https://example.com/cart/"],
         "screenshots": ["screenshots/cart-mobile.png"]

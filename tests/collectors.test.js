@@ -645,6 +645,17 @@ test('shop.state: a classic cart\'s lines and totals come back as numbers, the s
   assert.deepStrictEqual(state.notices, ['“Mug” has been added to your cart.']);
 });
 
+test('shop.state: a classic cart line is named by its product link and variation, not the theme\'s extra copy, and a note under the total keeps its space', () => {
+  const state = shop('woocommerce-cart', `<form class="woocommerce-cart-form"><table><tr class="cart_item">
+    <td class="product-name"><a href="/product/plan/">Plan – 6 months</a><p class="note">You're saving 15%! <a href="/product/other/">Add Other</a></p><dl class="variation"><dt>Billing period:</dt><dd>6 months</dd></dl></td>
+    <td class="product-price"><span class="woocommerce-Price-amount amount">$225.00</span> every 180 days</td>
+    <td class="product-subtotal"><span class="woocommerce-Price-amount amount">$598.00</span><p class="saved">You saved $100.00</p></td>
+  </tr></table></form>`);
+  assert.deepStrictEqual(state.cart.lines.map(({ name, price, total }) => [name, price.text, total.text, total.value]), [
+    ['Plan – 6 months Billing period: 6 months', '$225.00 every 180 days', '$598.00 You saved $100.00', 598],
+  ]);
+});
+
 test('shop.state: a classic order review takes the quantity out of the name', () => {
   const state = shop('woocommerce-checkout', `<form class="checkout woocommerce-checkout"><div id="order_review"><table class="woocommerce-checkout-review-order-table">
     <tbody><tr class="cart_item"><td class="product-name">Coffee Club – Monthly <strong class="product-quantity">×&nbsp;2</strong></td><td class="product-total"><span class="woocommerce-Price-amount amount">$36.00</span> / month</td></tr></tbody>

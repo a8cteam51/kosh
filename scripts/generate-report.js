@@ -562,6 +562,31 @@ const openQuestionsSection = openQuestions.length
   </section>`
   : '';
 
+const shop = report.shop && typeof report.shop === 'object' ? report.shop : null;
+const BOUNDARY = { same: 'Unchanged', changed: 'Changed', 'not-checked': 'Not checked' };
+const blocked = report.ordersBlocked;
+const wallNote = !Number.isInteger(blocked) ? ''
+  : blocked ? `kosh's checkout wall blocked ${blocked} order-placing request${blocked === 1 ? '' : 's'} during this run.`
+    : "No order-placing request reached kosh's checkout wall.";
+const shopRow = (label, value) => (value ? `<dt>${escHtml(label)}</dt><dd>${value}</dd>` : '');
+const shopSection = !shop ? ''
+  : shop.noStore ? `
+  <section class="methodology">
+    <h2>No store found</h2>
+    <p>${escHtml(shop.noStore)}</p>
+  </section>`
+    : `
+  <section class="methodology">
+    <h2>Shop journey</h2>
+    <dl class="meta">
+      ${shopRow('Cart / checkout', shop.implementation && escHtml(`${shop.implementation.cart} / ${shop.implementation.checkout}`))}
+      ${shopRow('Products', listOf(shop.productsTested).map((product) => `${renderLink(product.url, product.name)} (${escHtml([product.type, product.price].filter(Boolean).join(', '))})`).join('<br>'))}
+      ${shopRow('Prices after the first add', shop.cacheBoundary && escHtml(`${BOUNDARY[shop.cacheBoundary.outcome] ?? shop.cacheBoundary.outcome}: ${shop.cacheBoundary.detail}`))}
+      ${shopRow('Checkout stop', shop.checkoutStop && escHtml(shop.checkoutStop))}
+      ${shopRow('Checkout wall', wallNote && escHtml(wallNote))}
+    </dl>
+  </section>`;
+
 const TOKENS = {
   bg: '#F8F3FC', surface: '#ffffff', border: '#E3E3E3',
   text: '#353535', muted: '#5D5D5D', accent: '#3D62D3',
@@ -993,6 +1018,7 @@ const html = `<!doctype html>
     ${findingsBlocks}
   </section>
 ${openQuestionsSection}
+${shopSection}
 ${pagesSection}
 ${inventorySection}
 ${linkChecksSection}

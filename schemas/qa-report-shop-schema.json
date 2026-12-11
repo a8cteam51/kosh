@@ -3,8 +3,11 @@
   "title": "Kosh Shop Report",
   "description": "Schema for the kosh shop report — a guest shopping-journey QA test of a WooCommerce (or other commerce) store, walking catalog → product → cart → checkout. The run always stops before payment submission; no order is ever placed. Reuses the common QA report frame (url / websiteName / timestamp / issues) so it renders through the standard QA renderer in scripts/generate-report.js — there is no shop-specific renderer.",
   "type": "object",
-  "required": ["url", "websiteName", "timestamp", "environment", "testMethodology", "visitedPages", "shop", "explorationPass", "issues"],
+  "required": ["url", "websiteName", "timestamp", "environment", "testMethodology", "visitedPages", "shop", "issues"],
   "additionalProperties": false,
+  "if": { "properties": { "shop": { "type": "object", "required": ["noStore"], "properties": { "noStore": true } } } },
+  "then": {},
+  "else": { "required": ["explorationPass"], "properties": { "explorationPass": true, "visitedPages": { "type": "array", "minItems": 4 } } },
   "properties": {
     "url": {
       "$ref": "#/definitions/webUrl",
@@ -84,9 +87,9 @@
     },
     "visitedPages": {
       "type": "array",
-      "minItems": 4,
+      "minItems": 1,
       "items": { "$ref": "#/definitions/webUrl" },
-      "description": "URLs of every page visited during the journey: homepage, shop/catalog archive, both product pages, cart, and checkout. A store whose homepage is also its catalog still clears the minimum of 4. Example: https://example.com/shop/",
+      "description": "URLs of every page visited during the journey: homepage, shop/catalog archive, the product pages, cart, and checkout. A journey lists at least 4, which a store whose homepage is also its catalog still clears; a no-store report lists what it checked. Example: https://example.com/shop/",
       "examples": [
         [
           "https://example.com/",
@@ -100,10 +103,20 @@
     },
     "shop": {
       "type": "object",
-      "description": "Journey context and evidence. Not rendered by the HTML report — it exists so the report records what was actually exercised, and so a flagless generate-report.js run can still identify the report as a shop run.",
-      "required": ["platform", "shopUrl", "cartUrl", "checkoutUrl", "implementation", "productsTested", "cartOperations", "checkoutStop"],
+      "description": "What the journey exercised, rendered as the report's journey section; its presence also marks the report as a shop run. A run that found no store holds only noStore.",
       "additionalProperties": false,
+      "if": { "required": ["noStore"], "properties": { "noStore": true } },
+      "then": { "maxProperties": 1 },
+      "else": {
+        "required": ["platform", "shopUrl", "cartUrl", "checkoutUrl", "implementation", "productsTested", "cartOperations", "cacheBoundary", "checkoutStop"],
+        "properties": { "platform": true, "shopUrl": true, "cartUrl": true, "checkoutUrl": true, "implementation": true, "productsTested": true, "cartOperations": true, "cacheBoundary": true, "checkoutStop": true }
+      },
       "properties": {
+        "noStore": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Set, alone, when the run found no catalog, product, cart or checkout: what was checked and what was there instead. Such a report holds no journey and no findings."
+        },
         "platform": {
           "type": "string",
           "enum": ["woocommerce", "other"],
@@ -144,8 +157,8 @@
               "name": { "type": "string" },
               "type": {
                 "type": "string",
-                "enum": ["simple", "variable", "other"],
-                "description": "Product type as observed on the product page. 'variable' means a variation had to be selected before add-to-cart became available."
+                "enum": ["simple", "variable", "subscription", "other"],
+                "description": "How the product was bought. 'subscription' = on a recurring plan (WooCommerce Subscriptions or a subscribe-and-save option), whatever WooCommerce's own product type. Otherwise WooCommerce's type: 'variable' means a variation had to be selected before add-to-cart became available; 'other' covers bundles, grouped and external products."
               },
               "price": {
                 "type": "string",
@@ -168,9 +181,43 @@
             }
           }
         },
+        "cacheBoundary": {
+          "type": "object",
+          "description": "The prices-across-the-cache-boundary check: the catalog and first product page revisited after the first add, compared with what they showed before it.",
+          "required": ["outcome", "detail"],
+          "additionalProperties": false,
+          "properties": {
+            "outcome": {
+              "type": "string",
+              "enum": ["same", "changed", "not-checked"],
+              "description": "same = prices and currency matched. changed = they differed, which is a critical Store finding. not-checked = the journey never reached a first add."
+            },
+            "detail": { "type": "string", "description": "What was compared, and for changed or not-checked, what was seen or why." }
+          }
+        },
         "checkoutStop": {
           "type": "string",
           "description": "Where and why the run stopped — always before payment submission. Example: 'Stopped at the payment step: Stripe card iframe present, Place Order not clicked.'"
+        }
+      }
+    },
+    "ordersBlocked": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Order-placing requests kosh's checkout wall refused during the run, counted from the page capture. Added by scripts/run-qa-report.sh — do not write this field."
+    },
+    "openQuestions": {
+      "type": "array",
+      "description": "Things seen that might be problems but that this run could not settle, kept apart from the findings and their counts.",
+      "items": {
+        "type": "object",
+        "required": ["seen", "why", "wouldSettle"],
+        "additionalProperties": false,
+        "properties": {
+          "seen": { "type": "string", "description": "What was observed, specifically enough to find it again." },
+          "why": { "type": "string", "description": "Why it is uncertain: what the run could not see, reach or confirm." },
+          "wouldSettle": { "type": "string", "description": "What would settle it, and who could: the client, the developer, an admin login, a check on another environment." },
+          "pages": { "type": "array", "items": { "$ref": "#/definitions/webUrl" }, "description": "Pages it was seen on." }
         }
       }
     },
@@ -248,6 +295,11 @@
       "required": ["category", "issue", "impact", "device", "pages"],
       "additionalProperties": false,
       "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^F-\\d{2,}$",
+          "description": "A stable ID within this report, F-01 onwards in the order the findings are listed. Added by scripts/run-qa-report.sh — do not write this field."
+        },
         "category": {
           "type": "string",
           "enum": ["Catalog", "Product", "Cart", "Checkout", "Store"],
@@ -260,6 +312,24 @@
         "impact": {
           "type": "string",
           "description": "The user-facing or commercial consequence — what a shopper experiences and what it costs the store."
+        },
+        "fixAt": {
+          "type": "object",
+          "required": ["kind", "detail"],
+          "additionalProperties": false,
+          "description": "Where the fix goes, when the run could tell. A file only when the folder the run started in holds the site's code: the report is refused if that file, or that line, isn't there.",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": ["file", "content", "setting", "plugin", "host"],
+              "description": "file = a file in the folder the run started in. content = a page, post, product, media item or menu edited in WordPress. setting = a WordPress, WooCommerce or block setting. plugin = a plugin's configuration or code. host = the hosting or CDN."
+            },
+            "path": { "type": "string", "minLength": 1, "description": "For kind file: the path relative to the folder the run started in." },
+            "line": { "type": "integer", "minimum": 1, "description": "For kind file: the line, if one is known." },
+            "detail": { "type": "string", "description": "What to change there: the setting's name and screen, the plugin, the selector or function." }
+          },
+          "if": { "properties": { "kind": { "const": "file" } } },
+          "then": { "required": ["path"], "properties": { "path": true } }
         },
         "device": {
           "type": "string",

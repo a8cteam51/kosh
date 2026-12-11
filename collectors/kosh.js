@@ -513,6 +513,8 @@
       for (let prev = node.previousSibling; prev; prev = prev.previousSibling) before = (prev.textContent ?? '') + before;
     }
     const negative = money && (/^\D*[-−–]/.test(words(money)) || /^\s*[-−–]\s*$/.test(before));
+    // Text in sibling elements, like a "You saved" note under the total, would otherwise run into the amount.
+    copy.querySelectorAll('p, div, br, li, dt, dd').forEach((element) => { element.before(' '); element.after(' '); });
     return { text: clip(words(copy), 80), value: value == null ? null : negative ? -value : value };
   };
   const quantityOf = (cell) => {
@@ -521,8 +523,11 @@
     const digits = /\d+/.exec(read);
     return digits ? Number(digits[0]) : null;
   };
+  // A theme's extra copy in the name cell (a savings note, an upsell) stays out when the product's own link is there.
   const nameOf = (cell) => {
-    const copy = cell?.cloneNode(true);
+    const link = [...(cell?.querySelectorAll('a') ?? [])].find((element) => words(element));
+    const copy = cell && document.createElement('div');
+    for (const part of link ? [link, ...cell.querySelectorAll('dl.variation, .wc-item-meta')] : cell ? [cell] : []) copy.append(part.cloneNode(true));
     copy?.querySelectorAll('.product-quantity, .screen-reader-text').forEach((element) => element.remove());
     // A variation's <dt> and <dd> sit side by side, so their text would run together.
     copy?.querySelectorAll('*').forEach((element) => element.append(' '));

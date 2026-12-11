@@ -161,11 +161,13 @@ Each line prints status and URL: `-> <origin>` shows a redirect (long hosts cut 
 
 ## Investigating
 
-Read the markup behind a finding first, separating source problems (upload, plugin, data) from markup problems (template, block settings): the fix and owner differ. A check's output starts an investigation; it isn't the finding.
+A check's output, or a step that fails or looks odd, starts an investigation; it isn't the finding. Read the markup behind it first and work out where the fix goes, since that decides who makes it.
 
-Query the site's REST API from the page in `browser_evaluate` when the page itself can't answer: `() => fetch('/wp-json/wp/v2/media?per_page=100').then((r) => r.json())` for media alt text, or `/wp-json/wp/v2/pages` and `/posts` for published content. Call it this way because the browser is held to the site, unlike shell commands. Never run curl, wget or a web fetch against the site or any other host.
+When the page can't answer, query the site's own REST API from the page in `browser_evaluate`, as `() => fetch('/wp-json/…').then((r) => r.json())`: the browser is held to the site, unlike shell commands. Never run curl, wget or a web fetch against the site or any other host.
 
-The site under test is the only source of truth: never judge it against another site, even a live production copy. Claims about real people or organizations (invented names, who works there) must cite what you checked on this site ("the Team page names appear nowhere else on the site and the photos look like stock; confirm with the client"). If you can't settle it, put it in `openQuestions`, not `issues`.
+The site under test is the only source of truth: never judge it against another site, even a live production copy. What you can't settle goes in `openQuestions`, not `issues`.
+
+Separate source problems (upload, plugin, data) from markup problems (template, block settings). For media alt text read `/wp-json/wp/v2/media?per_page=100`; for published content, `/wp-json/wp/v2/pages` and `/posts`. Claims about real people or organizations (invented names, who works there) must cite what you checked on this site ("the Team page names appear nowhere else on the site and the photos look like stock; confirm with the client").
 
 ## Severity
 

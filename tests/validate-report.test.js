@@ -44,6 +44,7 @@ const shopReport = (edit = () => {}) => {
         { url: 'https://example.com/product/two/', name: 'Two', type: 'variable' },
       ],
       cartOperations: { quantityUpdated: true, itemRemoved: true, totalsVerified: true },
+      cacheBoundary: { outcome: 'same', detail: 'Catalog and product prices unchanged after the first add.' },
       checkoutStop: 'Stopped at the payment step.',
     },
     explorationPass: ['Catalog', 'Cart', 'Checkout'].map((area) => ({ check: `${area} works`, outcome: 'no-issue', detail: 'Checked.', area })),
@@ -103,6 +104,32 @@ for (const [field, value, errors] of [
 
 test('a shop report with an invented top-level key is refused', () => {
   assert.deepEqual(validate(shopReport((r) => { r.summary = 'All good.'; }), 'shop'), ['/ must NOT have additional properties: summary']);
+});
+
+test('a shop report that found no store holds only noStore, with no journey', (t) => {
+  const noStore = (edit = () => {}) => shopReport((r) => {
+    r.shop = { noStore: 'Header, footer, /shop/, /cart/ and /checkout/: no product links or store markup.' };
+    r.visitedPages = ['https://example.com/'];
+    delete r.explorationPass;
+    edit(r);
+  });
+  assert.deepEqual(validate(noStore(), 'shop'), []);
+  const { status, output, reportsDir } = run(t, 'report.json', noStore(), { generatorFlags: ['--shop'] });
+  assert.equal(status, 0, output);
+  assert.match(fs.readFileSync(path.join(reportsDir, fs.readdirSync(reportsDir).find((file) => file.endsWith('.html'))), 'utf8'), /<h2>No store found<\/h2>\s*<p>Header, footer/);
+  assert.deepEqual(validate(noStore((r) => { r.shop.platform = 'woocommerce'; }), 'shop'), ['/shop must NOT have more than 1 properties', '/shop must match "then" schema']);
+  assert.deepEqual(validate(shopReport((r) => { delete r.explorationPass; r.visitedPages.length = 1; }), 'shop'), [
+    "/ must have required property 'explorationPass'",
+    '/visitedPages must NOT have fewer than 4 items',
+    '/ must match "else" schema',
+  ]);
+});
+
+test('a shop report holding ordersBlocked without a page capture is refused', (t) => {
+  const { status, output } = run(t, 'report.json', shopReport((r) => { r.ordersBlocked = 0; }), { generatorFlags: ['--shop'] });
+
+  assert.notEqual(status, 0, output);
+  assert.match(output, /ordersBlocked came without a page capture/);
 });
 
 test('a const mismatch names the expected value', () => {
