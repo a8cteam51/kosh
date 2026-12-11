@@ -5,8 +5,8 @@
   "type": "object",
   "required": ["url", "websiteName", "timestamp", "environment", "testMethodology", "visitedPages", "shop", "issues"],
   "additionalProperties": false,
-  "if": { "properties": { "shop": { "type": "object", "required": ["noStore"], "properties": { "noStore": true } } } },
-  "then": {},
+  "if": { "required": ["shop"], "properties": { "shop": { "type": "object", "required": ["noStore"], "properties": { "noStore": true } } } },
+  "then": { "properties": { "explorationPass": false, "issues": { "type": "object", "properties": { "critical": { "type": "array", "maxItems": 0 }, "high": { "type": "array", "maxItems": 0 }, "medium": { "type": "array", "maxItems": 0 }, "low": { "type": "array", "maxItems": 0 } } } } },
   "else": { "required": ["explorationPass"], "properties": { "explorationPass": true, "visitedPages": { "type": "array", "minItems": 4 } } },
   "properties": {
     "url": {
@@ -329,7 +329,8 @@
             "detail": { "type": "string", "description": "What to change there: the setting's name and screen, the plugin, the selector or function." }
           },
           "if": { "properties": { "kind": { "const": "file" } } },
-          "then": { "required": ["path"], "properties": { "path": true } }
+          "then": { "required": ["path"], "properties": { "path": true } },
+          "else": { "properties": { "path": false, "line": false } }
         },
         "device": {
           "type": "string",

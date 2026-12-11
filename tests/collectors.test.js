@@ -666,6 +666,18 @@ test('shop.state: a classic order review takes the quantity out of the name', ()
   assert.deepStrictEqual(state.cart.totals, [{ label: 'Total', text: '$36.00', value: 36 }]);
 });
 
+test('shop.state: a name that isn\'t a link keeps its text when the item meta holds one, and a remove link in the name cell is never the name', () => {
+  const review = shop('woocommerce-checkout', `<form class="checkout woocommerce-checkout"><div id="order_review"><table class="woocommerce-checkout-review-order-table">
+    <tbody><tr class="cart_item"><td class="product-name">Coffee Club <strong class="product-quantity">×&nbsp;1</strong><ul class="wc-item-meta"><li>Gift note: <a href="/gift/">see card</a></li></ul><p class="note">Pairs with <a href="/product/mug/">Mug</a></p></td><td class="product-total"><span class="woocommerce-Price-amount amount">$18.00</span></td></tr></tbody>
+  </table></div></form>`);
+  assert.match(review.cart.lines[0].name, /^Coffee Club Gift note: see card/);
+  const cart = shop('woocommerce-cart', `<form class="woocommerce-cart-form"><table><tr class="cart_item">
+    <td class="product-name"><a href="/cart/?remove_item=1" class="remove">×</a><a href="/product/mug/">Mug</a></td>
+    <td class="product-price"><span class="woocommerce-Price-amount amount">$9.00</span></td>
+  </tr></table></form>`);
+  assert.strictEqual(cart.cart.lines[0].name, 'Mug');
+});
+
 test('shop.state: a blocks checkout reads its order summary in the store\'s locale, and the quantity badge without its screen-reader words', () => {
   const state = shop('woocommerce-checkout', `<div class="wp-block-woocommerce-checkout wc-block-checkout">
     <div class="wc-block-components-order-summary-item">

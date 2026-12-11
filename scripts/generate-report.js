@@ -569,14 +569,15 @@ const wallNote = !Number.isInteger(blocked) ? ''
   : blocked ? `kosh's checkout wall blocked ${blocked} order-placing request${blocked === 1 ? '' : 's'} during this run.`
     : "No order-placing request reached kosh's checkout wall.";
 const shopRow = (label, value) => (value ? `<dt>${escHtml(label)}</dt><dd>${value}</dd>` : '');
-const shopSection = !shop ? ''
-  : shop.noStore ? `
+const noStoreSection = shop?.noStore ? `
   <section class="methodology">
     <h2>No store found</h2>
     <p>${escHtml(shop.noStore)}</p>
-  </section>`
-    : `
-  <section class="methodology">
+  </section>
+` : '';
+const shopSection = !shop || shop.noStore ? ''
+  : `
+  <section class="shop-journey">
     <h2>Shop journey</h2>
     <dl class="meta">
       ${shopRow('Cart / checkout', shop.implementation && escHtml(`${shop.implementation.cart} / ${shop.implementation.checkout}`))}
@@ -664,6 +665,8 @@ const styles = `
     align-self: center;
   }
   dl.meta dd { margin: 0; align-self: center; }
+  .shop-journey dl.meta { margin: 0; }
+  .shop-journey dl.meta dt { align-self: start; padding-top: 0.2rem; }
   .env-tag,
   .check__outcome {
     display: inline-block;
@@ -1007,7 +1010,7 @@ const html = `<!doctype html>
       <dt>Pages tested</dt><dd>${visitedPages.length || '—'}</dd>
     </dl>
   </header>
-
+${noStoreSection}
   <section class="summary">
     <h2>Findings summary</h2>
     <div class="severity-grid">${sevCards}</div>

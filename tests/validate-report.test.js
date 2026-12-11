@@ -118,11 +118,23 @@ test('a shop report that found no store holds only noStore, with no journey', (t
   assert.equal(status, 0, output);
   assert.match(fs.readFileSync(path.join(reportsDir, fs.readdirSync(reportsDir).find((file) => file.endsWith('.html'))), 'utf8'), /<h2>No store found<\/h2>\s*<p>Header, footer/);
   assert.deepEqual(validate(noStore((r) => { r.shop.platform = 'woocommerce'; }), 'shop'), ['/shop must NOT have more than 1 properties', '/shop must match "then" schema']);
+  assert.deepEqual(validate(noStore((r) => {
+    r.explorationPass = shopReport().explorationPass;
+    r.issues.high = [{ category: 'Cart', issue: 'x', impact: 'y', device: 'both', pages: ['https://example.com/'] }];
+  }), 'shop'), ['/explorationPass boolean schema is false', '/issues/high must NOT have more than 0 items', '/ must match "then" schema']);
   assert.deepEqual(validate(shopReport((r) => { delete r.explorationPass; r.visitedPages.length = 1; }), 'shop'), [
     "/ must have required property 'explorationPass'",
     '/visitedPages must NOT have fewer than 4 items',
     '/ must match "else" schema',
   ]);
+});
+
+test('a fixAt that isn\'t a file names no path or line', () => {
+  for (const type of ['shop', 'functional']) {
+    const report = type === 'shop' ? shopReport() : { ...structuredClone(plainReport), environment: 'production', visitedPages: ['https://example.com/'] };
+    report.issues.high = [{ ...(type === 'shop' ? { category: 'Cart' } : { category: 'Content', fix: 'c' }), issue: 'a', impact: 'b', device: 'both', pages: ['https://example.com/'], fixAt: { kind: 'plugin', path: 'made/up.php', line: 4, detail: 'x' } }];
+    assert.deepEqual(validate(report, type), ['/issues/high/0/fixAt/path boolean schema is false', '/issues/high/0/fixAt/line boolean schema is false', '/issues/high/0/fixAt must match "else" schema'], type);
+  }
 });
 
 test('a shop report holding ordersBlocked without a page capture is refused', (t) => {

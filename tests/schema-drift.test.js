@@ -70,6 +70,8 @@ test('shop skill report examples validate against the shop schema', () => {
   assert.ok(examples.length > 0, 'no report example found in the shop skill');
   for (const example of examples) {
     const report = JSON.parse(example.code.replace('"YYYY-MM-DDTHH:MM:SSZ"', '"2026-01-01T00:00:00Z"'));
+    assert.equal(report.ordersBlocked, undefined, `example at SKILL.md:${example.line} writes ordersBlocked, which the wrapper counts`);
+    assert.ok(Object.values(report.issues).flat().every((finding) => finding.id === undefined), `example at SKILL.md:${example.line} writes finding ids, which the wrapper numbers`);
     assert.deepEqual(validate(report, 'shop'), [], `example at SKILL.md:${example.line}`);
   }
 });

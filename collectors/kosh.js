@@ -525,9 +525,13 @@
   };
   // A theme's extra copy in the name cell (a savings note, an upsell) stays out when the product's own link is there.
   const nameOf = (cell) => {
-    const link = [...(cell?.querySelectorAll('a') ?? [])].find((element) => words(element));
-    const copy = cell && document.createElement('div');
-    for (const part of link ? [link, ...cell.querySelectorAll('dl.variation, .wc-item-meta')] : cell ? [cell] : []) copy.append(part.cloneNode(true));
+    const own = cell?.cloneNode(true);
+    own?.querySelectorAll('.remove').forEach((element) => element.remove());
+    // A classic order review's name is plain text, so a link in a note or the item meta below it isn't the product's.
+    const link = [...(own?.querySelectorAll('a') ?? [])].find((element) => words(element) && !element.closest('dl.variation, .wc-item-meta'));
+    const named = link && words(own).startsWith(words(link)) ? link : null;
+    const copy = own && document.createElement('div');
+    for (const part of named ? [named, ...own.querySelectorAll('dl.variation, .wc-item-meta')] : own ? [own] : []) copy.append(part.cloneNode(true));
     copy?.querySelectorAll('.product-quantity, .screen-reader-text').forEach((element) => element.remove());
     // A variation's <dt> and <dd> sit side by side, so their text would run together.
     copy?.querySelectorAll('*').forEach((element) => element.append(' '));

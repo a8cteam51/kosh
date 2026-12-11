@@ -51,7 +51,7 @@ const reportEntries = (entries, reportUrl) => {
   const onSite = siteVisits(entries, reportUrl);
   const browser = onSite.at(-1)?.browser;
   const visits = new Set(onSite.filter((entry) => entry.browser === browser).map((entry) => entry.visit));
-  return entries.filter((entry) => (entry.visit ? visits.has(entry.visit) : entry.type === 'truncated' || (['wall', 'blocked'].includes(entry.type) && browser && entry.browser === browser)));
+  return entries.filter((entry) => (entry.visit ? visits.has(entry.visit) : entry.type === 'truncated' || (browser && entry.browser === browser && (entry.type === 'wall' || (entry.type === 'blocked' && host(entry.url) === host(reportUrl))))));
 };
 
 // The host the run's browser was held to once the gate check cleared, if it was the report's and went up on the first page past any gate, before the rest were measured.
@@ -238,7 +238,8 @@ const correction = (reportPath, report, copyPath, flags) => {
   // run-qa-report.sh reads this line: the session's capture and link record aren't this render's to take.
   console.log(`Correcting archived report: ${copyPath}`);
   if (changed.length) console.log(`  Restored from the archived report, not this copy: ${changed.join(', ')}`);
-  const numbered = flags.includes('--functional') || flags.includes('--shop');
+  const { typesFor } = require('./validate-report.js');
+  const numbered = typesFor(flags, report).some((type) => ['functional', 'shop'].includes(type));
   if (numbered) numberFindings(report.issues);
   fs.writeFileSync(reportPath, `${JSON.stringify(report, null, 2)}\n`);
   if (numbered) refuseBadFixes(report);

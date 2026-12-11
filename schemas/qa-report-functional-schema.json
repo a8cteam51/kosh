@@ -386,6 +386,12 @@
             "properties": {
               "path": true
             }
+          },
+          "else": {
+            "properties": {
+              "path": false,
+              "line": false
+            }
           }
         },
         "wcag": {

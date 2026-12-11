@@ -243,7 +243,7 @@ const shopReport = (edit = () => {}) => report((r) => {
 
 test('a shop report counts the orders the checkout wall blocked, numbers its findings and has their fixAt checked', (t) => {
   const box = sandbox(t);
-  writeCapture(box, SESSION, [...CAPTURE, { type: 'blocked', browser: 'run', url: 'https://example.com/?wc-ajax=checkout' }, { type: 'blocked', browser: 'earlier', url: 'https://example.com/?wc-ajax=checkout' }]);
+  writeCapture(box, SESSION, [...CAPTURE, { type: 'blocked', browser: 'run', url: 'https://example.com/?wc-ajax=checkout' }, { type: 'blocked', browser: 'earlier', url: 'https://example.com/?wc-ajax=checkout' }, { type: 'blocked', browser: 'run', url: 'https://other.example/?wc-ajax=checkout' }]);
 
   const { status, output } = run(box, WRAPPER, [write(box, 'kosh-reports/data/qa-report-shop.json', shopReport((r) => { r.ordersBlocked = 7; }))]);
 
@@ -259,6 +259,22 @@ test('a shop report counts the orders the checkout wall blocked, numbers its fin
   const bad = run(refusal, WRAPPER, [write(refusal, 'kosh-reports/data/qa-report-shop.json', shopReport((r) => { r.issues.high[0].fixAt = { kind: 'file', path: 'not-here.php', detail: 'x' }; }))]);
   assert.notEqual(bad.status, 0, bad.output);
   assert.match(bad.output, /F-01: no file at not-here\.php/);
+});
+
+test('correcting a shop report restores ordersBlocked and renumbers its findings', (t) => {
+  const box = sandbox(t);
+  writeCapture(box, SESSION, [...CAPTURE, { type: 'blocked', browser: 'run', url: 'https://example.com/?wc-ajax=checkout' }]);
+  assert.equal(run(box, WRAPPER, [write(box, 'kosh-reports/data/qa-report-shop.json', shopReport())]).status, 0);
+  const archivedShop = () => path.join(box.reportsDir, 'data', 'archive', archived(box).find((name) => name.endsWith('.json') && !/T\d\d-\d\d-\d\dZ/.test(name)));
+  const copy = JSON.parse(fs.readFileSync(archivedShop(), 'utf8'));
+
+  const { status, output } = run(box, WRAPPER, [write(box, 'kosh-reports/data/qa-report-shop.json', { ...copy, ordersBlocked: 0, issues: { ...copy.issues, high: [{ ...copy.issues.high[0], id: 'F-09' }, { ...copy.issues.high[0], issue: 'added' }] } })]);
+
+  assert.equal(status, 0, output);
+  assert.match(output, /Restored from the archived report, not this copy: ordersBlocked/);
+  const corrected = JSON.parse(fs.readFileSync(archivedShop(), 'utf8'));
+  assert.equal(corrected.ordersBlocked, 1);
+  assert.deepEqual(corrected.issues.high.map((finding) => finding.id), ['F-01', 'F-02']);
 });
 
 test("a run whose capture has no visits on the report's host renders, but warns that it carries no heldTo", (t) => {
