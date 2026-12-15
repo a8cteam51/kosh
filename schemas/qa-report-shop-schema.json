@@ -321,8 +321,8 @@
           "properties": {
             "kind": {
               "type": "string",
-              "enum": ["file", "content", "setting", "plugin", "host"],
-              "description": "file = a file in the folder the run started in. content = a page, post, product, media item or menu edited in WordPress. setting = a WordPress, WooCommerce or block setting. plugin = a plugin's configuration or code. host = the hosting or CDN."
+              "enum": ["file", "content", "setting", "plugin", "theme", "host"],
+              "description": "file = a file in the folder the run started in. content = a page, post, product, media item or menu edited in WordPress. setting = a WordPress, WooCommerce or block setting. plugin = a plugin's configuration or code. theme = the active theme's templates, styles or code. host = the hosting or CDN."
             },
             "path": { "type": "string", "minLength": 1, "description": "For kind file: the path relative to the folder the run started in." },
             "line": { "type": "integer", "minimum": 1, "description": "For kind file: the line, if one is known." },

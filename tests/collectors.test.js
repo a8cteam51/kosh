@@ -706,6 +706,17 @@ test('shop.state: a blocks cart reads its quantity input and is busy while a lin
   assert.strictEqual(state.busy, true);
 });
 
+test('shop.state: a blocks line is named with its variation, without its short description', () => {
+  const details = '<div class="wc-block-components-product-metadata"><div class="wc-block-components-product-metadata__description"><p>Lorem ipsum.</p></div><ul class="wc-block-components-product-details"><li><span class="wc-block-components-product-details__name">color:</span> <span class="wc-block-components-product-details__value">Red</span></li><li><span class="wc-block-components-product-details__name">Logo:</span> <span class="wc-block-components-product-details__value">No</span></li></ul></div>';
+  const cart = shop('woocommerce-cart', `<div class="wp-block-woocommerce-cart wc-block-cart"><table><tr class="wc-block-cart-items__row">
+    <td class="wc-block-cart-item__product"><a class="wc-block-components-product-name">Hoodie</a>${details}</td>
+  </tr></table></div>`);
+  const checkout = shop('woocommerce-checkout', `<div class="wp-block-woocommerce-checkout wc-block-checkout"><div class="wc-block-components-order-summary-item">
+    <div class="wc-block-components-order-summary-item__description"><h3 class="wc-block-components-product-name">Hoodie</h3>${details}</div>
+  </div></div>`);
+  assert.deepStrictEqual([cart.cart.lines[0].name, checkout.cart.lines[0].name], ['Hoodie color: Red Logo: No', 'Hoodie color: Red Logo: No']);
+});
+
 test('shop.state: busy while the classic blockUI overlay is up', () => {
   assert.strictEqual(shop('woocommerce-cart', '<div class="blockUI blockOverlay"></div>').busy, true);
   assert.strictEqual(shop('woocommerce-cart').busy, false);

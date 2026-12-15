@@ -543,9 +543,11 @@
   const cartOf = (surface, implementation) => {
     const blocksRoot = document.querySelector(surface === 'cart' ? '.wp-block-woocommerce-cart, .wc-block-cart' : '.wp-block-woocommerce-checkout, .wc-block-checkout');
     if (implementation === 'blocks') {
+      // A variation's attributes sit beside the name, not in it, and the short description beside them stays out.
+      const blocksName = (row) => clip([nameOf(row.querySelector('.wc-block-components-product-name')), nameOf(row.querySelector('.wc-block-components-product-details'))].filter(Boolean).join(' '), 120);
       const blocksLine = surface === 'cart'
-        ? (row) => ({ name: nameOf(row.querySelector('.wc-block-components-product-name')), quantity: quantityOf(row.querySelector('.wc-block-cart-item__quantity')), price: amount(row.querySelector('.wc-block-cart-item__prices .wc-block-components-product-price__value')), total: amount(row.querySelector('.wc-block-cart-item__total .wc-block-components-product-price__value')) })
-        : (row) => ({ name: nameOf(row.querySelector('.wc-block-components-product-name')), quantity: quantityOf(row.querySelector('.wc-block-components-order-summary-item__quantity')), price: amount(row.querySelector('.wc-block-components-order-summary-item__individual-price')), total: amount(row.querySelector('.wc-block-components-order-summary-item__total-price .wc-block-components-product-price__value')) });
+        ? (row) => ({ name: blocksName(row), quantity: quantityOf(row.querySelector('.wc-block-cart-item__quantity')), price: amount(row.querySelector('.wc-block-cart-item__prices .wc-block-components-product-price__value')), total: amount(row.querySelector('.wc-block-cart-item__total .wc-block-components-product-price__value')) })
+        : (row) => ({ name: blocksName(row), quantity: quantityOf(row.querySelector('.wc-block-components-order-summary-item__quantity')), price: amount(row.querySelector('.wc-block-components-order-summary-item__individual-price')), total: amount(row.querySelector('.wc-block-components-order-summary-item__total-price .wc-block-components-product-price__value')) });
       return {
         lines: [...blocksRoot.querySelectorAll(surface === 'cart' ? '.wc-block-cart-items__row' : '.wc-block-components-order-summary-item')].map(blocksLine),
         totals: [...blocksRoot.querySelectorAll('.wc-block-components-totals-item')]
