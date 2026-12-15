@@ -611,7 +611,7 @@ test('the checkout wall refuses a request that would place or pay for an order, 
 });
 
 test('the checkout wall pauses every navigation, fetch, xhr and beacon, never a subresource, and answers every paused request', async (t) => {
-  sandbox(t);
+  const box = sandbox(t);
   const sent = [];
   const cdp = Object.assign(new EventEmitter(), { send: async (method, params) => { sent.push([method, params]); } });
   await start(Object.assign(fakePage(), { context: () => ({ newCDPSession: async () => cdp }) }));
@@ -628,6 +628,7 @@ test('the checkout wall pauses every navigation, fetch, xhr and beacon, never a 
     ['Fetch.continueRequest', { requestId: 'cart' }],
     ['Fetch.continueRequest', { requestId: 'odd' }],
   ]);
+  assert.deepStrictEqual(ofType(box.entries(), 'blocked').map(({ url }) => url), ['https://example.com/?wc-ajax=checkout']);
 });
 
 // A tab in a browser (context) whose CDP session records every answer; browser_evaluate is MCP's wrapper around the model's code.

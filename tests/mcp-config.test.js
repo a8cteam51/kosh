@@ -4,7 +4,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { captureCwd, captureFile } = require('../collectors/capture.js');
+const { captureCwd, captureTarget } = require('../collectors/capture.js');
 
 const ROOT = path.join(__dirname, '..');
 const manifest = require(path.join(ROOT, '.claude-plugin/plugin.json'));
@@ -305,7 +305,15 @@ test('the browser guard hands the active Antigravity workspace to capture.js wit
 
   const hintEnv = { KOSH_WORKSPACE_FILE: hint };
   assert.strictEqual(captureCwd(hintEnv, ROOT), box);
-  assert.strictEqual(captureFile(hintEnv, captureCwd(hintEnv, ROOT)), path.join(box, 'kosh-reports', 'data', 'capture.jsonl'));
+  assert.strictEqual(captureTarget(hintEnv, ROOT), path.join(box, 'kosh-reports', 'data', 'capture.jsonl'));
+
+  // A fresh workspace writes its own kosh-reports/, even below a folder that already has one.
+  const run = path.join(box, 'run');
+  fs.mkdirSync(run);
+  fs.mkdirSync(path.join(box, 'kosh-reports', 'data'), { recursive: true });
+  fs.writeFileSync(hint, JSON.stringify({ workspace: run }));
+  assert.strictEqual(captureTarget(hintEnv, ROOT), path.join(run, 'kosh-reports', 'data', 'capture.jsonl'));
+  fs.writeFileSync(hint, JSON.stringify({ workspace: box }));
 
   // Explicit env vars or a non-plugin cwd ignore the hint.
   assert.strictEqual(captureCwd({ ...hintEnv, CLAUDE_PROJECT_DIR: other }, ROOT), ROOT);

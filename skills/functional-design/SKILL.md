@@ -161,11 +161,13 @@ Each line prints status and URL: `-> <origin>` shows a redirect (long hosts cut 
 
 ## Investigating
 
-Read the markup behind a finding first, separating source problems (upload, plugin, data) from markup problems (template, block settings): the fix and owner differ. A check's output starts an investigation; it isn't the finding.
+A check's output, or a step that fails or looks odd, starts an investigation; it isn't the finding. Read the markup behind it first and work out where the fix goes, since that decides who makes it.
 
-Query the site's REST API from the page in `browser_evaluate` when the page itself can't answer: `() => fetch('/wp-json/wp/v2/media?per_page=100').then((r) => r.json())` for media alt text, or `/wp-json/wp/v2/pages` and `/posts` for published content. Call it this way because the browser is held to the site, unlike shell commands. Never run curl, wget or a web fetch against the site or any other host.
+When the page can't answer, query the site's own REST API from the page in `browser_evaluate`, as `() => fetch('/wp-json/…').then((r) => r.json())`: the browser is held to the site, unlike shell commands. Never run curl, wget or a web fetch against the site or any other host.
 
-The site under test is the only source of truth: never judge it against another site, even a live production copy. Claims about real people or organizations (invented names, who works there) must cite what you checked on this site ("the Team page names appear nowhere else on the site and the photos look like stock; confirm with the client"). If you can't settle it, put it in `openQuestions`, not `issues`.
+The site under test is the only source of truth: never judge it against another site, even a live production copy. What you can't settle goes in `openQuestions`, not `issues`.
+
+Separate source problems (upload, plugin, data) from markup problems (template, block settings). For media alt text read `/wp-json/wp/v2/media?per_page=100`; for published content, `/wp-json/wp/v2/pages` and `/posts`. Claims about real people or organizations (invented names, who works there) must cite what you checked on this site ("the Team page names appear nowhere else on the site and the photos look like stock; confirm with the client").
 
 ## Severity
 
@@ -189,7 +191,7 @@ Write `kosh-reports/data/qa-report-functional.json`, leaving `timestamp` as in t
 
 - Don't write `inventory`, `linkChecks` or finding `id`s: `run-qa-report.sh` adds them from the browser's and link checker's records. Each finding in `issues` names `issue`, `impact`, `fix` and `pages`.
 - A finding's `category` is one of `Design`, `Links`, `Content`, `Metadata`, `Functionality`, `Mobile`, `UX`, `Accessibility` (images, typography or layout = Design; footer text = Content); an `explorationPass` entry's `outcome` is one of `no-issue`, `finding-raised`, `inconclusive`, `out-of-scope`; any other value is refused.
-- Optional `fixAt` names where the fix goes: `content` (a page, post, media item or menu edited in WordPress), `setting`, `plugin` or `host` (each with what to change in `detail`), or `file` (relative `path` and optional `line`) only when the starting folder holds the site's code (`wp-content/`, theme or plugin) and you opened that file. Missing files or lines are refused.
+- Optional `fixAt` names where the fix goes: `content` (a page, post, media item or menu edited in WordPress), `setting`, `plugin`, `theme` or `host` (each with what to change in `detail`), or `file` (relative `path` and optional `line`) only when the starting folder holds the site's code (`wp-content/`, theme or plugin) and you opened that file. Missing files or lines are refused.
 - `openQuestions` holds unsettled observations (`seen`, `why`, `wouldSettle`), uncounted as findings; `visitedPages` lists every page covered at either viewport; `testMethodology` summarizes in a few sentences the pages and why, the viewports, and anything affecting how findings read (e.g. an inferred environment); `explorationPass` logs extra checks and their outcomes.
 - Set `provenance.model` to the exact model ID you are running as, copied from your system prompt. If your system prompt does not state one, write `"unknown"` — never guess. Add no other `provenance` fields: `<kosh>/scripts/run-qa-report.sh` adds the plugin version and skill hash.
 - Save each screenshot with `browser_take_screenshot`, passing a path relative to the project as `filename`: `kosh-reports/screenshots/<name>.png`, not an absolute one. A bare filename saves to the project root, and moving the file afterwards is a step that gets skipped. A finding's `screenshots` lists paths relative to `kosh-reports/`: `screenshots/<name>.png` for the file at `kosh-reports/screenshots/<name>.png`.

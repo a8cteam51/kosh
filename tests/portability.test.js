@@ -14,7 +14,6 @@ const RULES = ['PushNotification', 'AskUserQuestion', 'TodoWrite', '/kosh:', 'Cl
 // Exact counts, so an entry can only shrink as its file is rewritten.
 const ALLOWED = {
   'skills/aeo/SKILL.md': { 'Claude prompt': 9 },
-  'skills/shop/SKILL.md': { '/kosh:': 7 },
 };
 
 for (const file of [...SHARED, ...SKILLS]) {

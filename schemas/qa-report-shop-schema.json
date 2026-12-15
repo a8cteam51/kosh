@@ -3,11 +3,14 @@
   "title": "Kosh Shop Report",
   "description": "Schema for the kosh shop report — a guest shopping-journey QA test of a WooCommerce (or other commerce) store, walking catalog → product → cart → checkout. The run always stops before payment submission; no order is ever placed. Reuses the common QA report frame (url / websiteName / timestamp / issues) so it renders through the standard QA renderer in scripts/generate-report.js — there is no shop-specific renderer.",
   "type": "object",
-  "required": ["url", "websiteName", "timestamp", "environment", "testMethodology", "visitedPages", "shop", "explorationPass", "issues"],
+  "required": ["url", "websiteName", "timestamp", "environment", "testMethodology", "visitedPages", "shop", "issues"],
+  "additionalProperties": false,
+  "if": { "required": ["shop"], "properties": { "shop": { "type": "object", "required": ["noStore"], "properties": { "noStore": true } } } },
+  "then": { "properties": { "explorationPass": false, "issues": { "type": "object", "properties": { "critical": { "type": "array", "maxItems": 0 }, "high": { "type": "array", "maxItems": 0 }, "medium": { "type": "array", "maxItems": 0 }, "low": { "type": "array", "maxItems": 0 } } } } },
+  "else": { "required": ["explorationPass"], "properties": { "explorationPass": true, "visitedPages": { "type": "array", "minItems": 4 } } },
   "properties": {
     "url": {
-      "type": "string",
-      "format": "uri",
+      "$ref": "#/definitions/webUrl",
       "description": "The homepage URL the test started from."
     },
     "websiteName": {
@@ -76,7 +79,7 @@
     "environment": {
       "type": "string",
       "enum": ["local", "development", "staging", "production"],
-      "description": "Environment the store was running in during the test. Determined from $ARGUMENTS or inferred from the URL. Defaults to production. Drives how payment-gateway test-mode indicators are reported: expected on local/development, flagged on staging, critical on production."
+      "description": "Environment the store was running in during the test. Provided in the invocation or inferred from the URL; defaults to production. Drives how payment-gateway test-mode indicators are reported: expected on local/development, flagged on staging, critical on production."
     },
     "testMethodology": {
       "type": "string",
@@ -84,9 +87,9 @@
     },
     "visitedPages": {
       "type": "array",
-      "minItems": 4,
-      "items": { "type": "string", "format": "uri" },
-      "description": "URLs of every page visited during the journey: homepage, shop/catalog archive, both product pages, cart, and checkout. A store whose homepage is also its catalog still clears the minimum of 4. Example: https://example.com/shop/",
+      "minItems": 1,
+      "items": { "$ref": "#/definitions/webUrl" },
+      "description": "URLs of every page visited during the journey: homepage, shop/catalog archive, the product pages, cart, and checkout. A journey lists at least 4, which a store whose homepage is also its catalog still clears; a no-store report lists what it checked. Example: https://example.com/shop/",
       "examples": [
         [
           "https://example.com/",
@@ -100,28 +103,35 @@
     },
     "shop": {
       "type": "object",
-      "description": "Journey context and evidence. Not rendered by the HTML report — it exists so the report records what was actually exercised, and so a flagless generate-report.js run can still identify the report as a shop run.",
-      "required": ["platform", "shopUrl", "cartUrl", "checkoutUrl", "implementation", "productsTested", "cartOperations", "checkoutStop"],
+      "description": "What the journey exercised, rendered as the report's journey section; its presence also marks the report as a shop run. A run that found no store holds only noStore.",
       "additionalProperties": false,
+      "if": { "required": ["noStore"], "properties": { "noStore": true } },
+      "then": { "maxProperties": 1 },
+      "else": {
+        "required": ["platform", "shopUrl", "cartUrl", "checkoutUrl", "implementation", "productsTested", "cartOperations", "cacheBoundary", "checkoutStop"],
+        "properties": { "platform": true, "shopUrl": true, "cartUrl": true, "checkoutUrl": true, "implementation": true, "productsTested": true, "cartOperations": true, "cacheBoundary": true, "checkoutStop": true }
+      },
       "properties": {
+        "noStore": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Set, alone, when the run found no catalog, product, cart or checkout: what was checked and what was there instead. Such a report holds no journey and no findings."
+        },
         "platform": {
           "type": "string",
           "enum": ["woocommerce", "other"],
-          "description": "Commerce platform detected during the shop presence check. 'other' means commerce markers were present but WooCommerce signals were not — the journey ran with generic selectors."
+          "description": "Commerce platform. 'other' when the store isn't WooCommerce and the journey walked its equivalent controls."
         },
         "shopUrl": {
-          "type": "string",
-          "format": "uri",
-          "description": "Discovered catalog/archive URL, verified by body class rather than assumed from convention."
+          "$ref": "#/definitions/webUrl",
+          "description": "Discovered catalog/archive URL after any redirects, verified by body class or product links rather than assumed from convention."
         },
         "cartUrl": {
-          "type": "string",
-          "format": "uri",
+          "$ref": "#/definitions/webUrl",
           "description": "Discovered cart URL."
         },
         "checkoutUrl": {
-          "type": "string",
-          "format": "uri",
+          "$ref": "#/definitions/webUrl",
           "description": "Discovered checkout URL."
         },
         "implementation": {
@@ -143,12 +153,12 @@
             "required": ["url", "name", "type"],
             "additionalProperties": false,
             "properties": {
-              "url": { "type": "string", "format": "uri" },
+              "url": { "$ref": "#/definitions/webUrl" },
               "name": { "type": "string" },
               "type": {
                 "type": "string",
-                "enum": ["simple", "variable", "other"],
-                "description": "Product type as observed on the product page. 'variable' means a variation had to be selected before add-to-cart became available."
+                "enum": ["simple", "variable", "subscription", "other"],
+                "description": "How the product was bought. 'subscription' = on a recurring plan (WooCommerce Subscriptions or a subscribe-and-save option), whatever WooCommerce's own product type. Otherwise WooCommerce's type: 'variable' means a variation had to be selected before add-to-cart became available; 'other' covers bundles, grouped and external products."
               },
               "price": {
                 "type": "string",
@@ -171,9 +181,43 @@
             }
           }
         },
+        "cacheBoundary": {
+          "type": "object",
+          "description": "The prices-across-the-cache-boundary check: the catalog and first product page revisited after the first add, compared with what they showed before it.",
+          "required": ["outcome", "detail"],
+          "additionalProperties": false,
+          "properties": {
+            "outcome": {
+              "type": "string",
+              "enum": ["same", "changed", "not-checked"],
+              "description": "same = prices and currency matched. changed = they differed, which is a critical Store finding. not-checked = the journey never reached a first add."
+            },
+            "detail": { "type": "string", "description": "What was compared, and for changed or not-checked, what was seen or why." }
+          }
+        },
         "checkoutStop": {
           "type": "string",
           "description": "Where and why the run stopped — always before payment submission. Example: 'Stopped at the payment step: Stripe card iframe present, Place Order not clicked.'"
+        }
+      }
+    },
+    "ordersBlocked": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Order-placing requests kosh's checkout wall refused during the run, counted from the page capture. Added by scripts/run-qa-report.sh — do not write this field."
+    },
+    "openQuestions": {
+      "type": "array",
+      "description": "Things seen that might be problems but that this run could not settle, kept apart from the findings and their counts.",
+      "items": {
+        "type": "object",
+        "required": ["seen", "why", "wouldSettle"],
+        "additionalProperties": false,
+        "properties": {
+          "seen": { "type": "string", "description": "What was observed, specifically enough to find it again." },
+          "why": { "type": "string", "description": "Why it is uncertain: what the run could not see, reach or confirm." },
+          "wouldSettle": { "type": "string", "description": "What would settle it, and who could: the client, the developer, an admin login, a check on another environment." },
+          "pages": { "type": "array", "items": { "$ref": "#/definitions/webUrl" }, "description": "Pages it was seen on." }
         }
       }
     },
@@ -205,7 +249,7 @@
           },
           "referredTo": {
             "type": "string",
-            "description": "For out-of-scope outcomes, the kosh test that covers this territory — e.g. /kosh:a11y, /kosh:performance, /kosh:functional-design."
+            "description": "For out-of-scope outcomes, the kosh test that covers this territory, e.g. a11y, performance or functional-design."
           }
         }
       }
@@ -240,11 +284,22 @@
     }
   },
   "definitions": {
+    "webUrl": {
+      "type": "string",
+      "format": "uri",
+      "pattern": "^https?://",
+      "description": "An http(s) URL of a page kosh navigated to. URLs observed on the site, such as a failed request's, are plain strings: a malformed one is something to report, not to fix in the JSON."
+    },
     "finding": {
       "type": "object",
       "required": ["category", "issue", "impact", "device", "pages"],
       "additionalProperties": false,
       "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^F-\\d{2,}$",
+          "description": "A stable ID within this report, F-01 onwards in the order the findings are listed. Added by scripts/run-qa-report.sh — do not write this field."
+        },
         "category": {
           "type": "string",
           "enum": ["Catalog", "Product", "Cart", "Checkout", "Store"],
@@ -258,6 +313,25 @@
           "type": "string",
           "description": "The user-facing or commercial consequence — what a shopper experiences and what it costs the store."
         },
+        "fixAt": {
+          "type": "object",
+          "required": ["kind", "detail"],
+          "additionalProperties": false,
+          "description": "Where the fix goes, when the run could tell. A file only when the folder the run started in holds the site's code: the report is refused if that file, or that line, isn't there.",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": ["file", "content", "setting", "plugin", "theme", "host"],
+              "description": "file = a file in the folder the run started in. content = a page, post, product, media item or menu edited in WordPress. setting = a WordPress, WooCommerce or block setting. plugin = a plugin's configuration or code. theme = the active theme's templates, styles or code. host = the hosting or CDN."
+            },
+            "path": { "type": "string", "minLength": 1, "description": "For kind file: the path relative to the folder the run started in." },
+            "line": { "type": "integer", "minimum": 1, "description": "For kind file: the line, if one is known." },
+            "detail": { "type": "string", "description": "What to change there: the setting's name and screen, the plugin, the selector or function." }
+          },
+          "if": { "properties": { "kind": { "const": "file" } } },
+          "then": { "required": ["path"], "properties": { "path": true } },
+          "else": { "properties": { "path": false, "line": false } }
+        },
         "device": {
           "type": "string",
           "enum": ["mobile", "desktop", "both"],
@@ -266,7 +340,7 @@
         "pages": {
           "type": "array",
           "minItems": 1,
-          "items": { "type": "string", "format": "uri" },
+          "items": { "$ref": "#/definitions/webUrl" },
           "description": "URLs where the issue was observed."
         },
         "screenshots": {

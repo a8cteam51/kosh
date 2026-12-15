@@ -51,7 +51,7 @@ const reportEntries = (entries, reportUrl) => {
   const onSite = siteVisits(entries, reportUrl);
   const browser = onSite.at(-1)?.browser;
   const visits = new Set(onSite.filter((entry) => entry.browser === browser).map((entry) => entry.visit));
-  return entries.filter((entry) => (entry.visit ? visits.has(entry.visit) : entry.type === 'truncated' || (entry.type === 'wall' && browser && entry.browser === browser)));
+  return entries.filter((entry) => (entry.visit ? visits.has(entry.visit) : entry.type === 'truncated' || (browser && entry.browser === browser && (entry.type === 'wall' || (entry.type === 'blocked' && host(entry.url) === host(reportUrl))))));
 };
 
 // The host the run's browser was held to once the gate check cleared, if it was the report's and went up on the first page past any gate, before the rest were measured.
@@ -210,7 +210,7 @@ const refuseBadFixes = (report) => {
   }
 };
 
-const RUN_FIELDS = ['url', 'pages', 'inventory', 'linkChecks', 'published'];
+const RUN_FIELDS = ['url', 'pages', 'inventory', 'linkChecks', 'published', 'ordersBlocked'];
 const captureBeside = (file) => file.replace(/\.json$/, '.capture.jsonl');
 
 // A refused report is sealed too but never archived, so only a finished run's copy has a match here.
@@ -238,10 +238,11 @@ const correction = (reportPath, report, copyPath, flags) => {
   // run-qa-report.sh reads this line: the session's capture and link record aren't this render's to take.
   console.log(`Correcting archived report: ${copyPath}`);
   if (changed.length) console.log(`  Restored from the archived report, not this copy: ${changed.join(', ')}`);
-  const functional = flags.includes('--functional');
-  if (functional) numberFindings(report.issues);
+  const { typesFor } = require('./validate-report.js');
+  const numbered = typesFor(flags, report).some((type) => ['functional', 'shop'].includes(type));
+  if (numbered) numberFindings(report.issues);
   fs.writeFileSync(reportPath, `${JSON.stringify(report, null, 2)}\n`);
-  if (functional) refuseBadFixes(report);
+  if (numbered) refuseBadFixes(report);
 };
 
 const merge = async (reportPath, flags) => {
@@ -290,8 +291,18 @@ const merge = async (reportPath, flags) => {
     report.linkChecks = readLinkChecks(recordFile(), started);
     numberFindings(report.issues);
   }
+  const shop = types.includes('shop');
+  if (shop) {
+    if (visitCount(entries)) report.ordersBlocked = entries.filter((entry) => entry.type === 'blocked').length;
+    else delete report.ordersBlocked;
+    numberFindings(report.issues);
+  }
   fs.writeFileSync(reportPath, `${JSON.stringify(report, null, 2)}\n`);
   if (functional) return mergedFunctional(report, entries);
+  if (shop) {
+    if (report.ordersBlocked) console.log(`Checkout wall: blocked ${report.ordersBlocked} order-placing request${report.ordersBlocked === 1 ? '' : 's'}`);
+    refuseBadFixes(report);
+  }
   if (!performance) return refuseUnheld(report, entries);
 
   const listed = report.visitedPages ?? [];

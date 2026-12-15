@@ -44,6 +44,7 @@ const shopReport = (edit = () => {}) => {
         { url: 'https://example.com/product/two/', name: 'Two', type: 'variable' },
       ],
       cartOperations: { quantityUpdated: true, itemRemoved: true, totalsVerified: true },
+      cacheBoundary: { outcome: 'same', detail: 'Catalog and product prices unchanged after the first add.' },
       checkoutStop: 'Stopped at the payment step.',
     },
     explorationPass: ['Catalog', 'Cart', 'Checkout'].map((area) => ({ check: `${area} works`, outcome: 'no-issue', detail: 'Checked.', area })),
@@ -85,20 +86,63 @@ for (const timestamp of ['2026-09-22T17:41:30Z', '2026-09-22T17:41:30.123Z', '20
   test(`timestamp ${timestamp} is a date-time`, () => assert.deepEqual(validate(shopReport((r) => { r.timestamp = timestamp; }), 'shop'), []));
 }
 
-for (const [field, value, format] of [
-  ['timestamp', 'YYYY-MM-DDTHH:MM:SSZ', 'date-time'],
-  ['timestamp', '2026-13-01T00:00:00Z', 'date-time'],
-  ['timestamp', '2026-02-30T00:00:00Z', 'date-time'],
-  ['timestamp', '2026-02-29T00:00:00Z', 'date-time'],
-  ['timestamp', '2026-09-22T24:00:00Z', 'date-time'],
-  ['timestamp', '2026-09-22', 'date-time'],
-  ['url', '/shop/', 'uri'],
-  ['url', ' https://example.com/ ', 'uri'],
+for (const [field, value, errors] of [
+  ['timestamp', 'YYYY-MM-DDTHH:MM:SSZ', ['/timestamp must match format "date-time"']],
+  ['timestamp', '2026-13-01T00:00:00Z', ['/timestamp must match format "date-time"']],
+  ['timestamp', '2026-02-30T00:00:00Z', ['/timestamp must match format "date-time"']],
+  ['timestamp', '2026-02-29T00:00:00Z', ['/timestamp must match format "date-time"']],
+  ['timestamp', '2026-09-22T24:00:00Z', ['/timestamp must match format "date-time"']],
+  ['timestamp', '2026-09-22', ['/timestamp must match format "date-time"']],
+  ['url', '/shop/', ['/url must match pattern "^https?://"', '/url must match format "uri"']],
+  ['url', ' https://example.com/ ', ['/url must match pattern "^https?://"', '/url must match format "uri"']],
+  ['url', 'ftp://example.com/', ['/url must match pattern "^https?://"']],
 ]) {
-  test(`${field} ${JSON.stringify(value)} is not a ${format}`, () => {
-    assert.deepEqual(validate(shopReport((r) => { r[field] = value; }), 'shop'), [`/${field} must match format "${format}"`]);
+  test(`${field} ${JSON.stringify(value)} is refused`, () => {
+    assert.deepEqual(validate(shopReport((r) => { r[field] = value; }), 'shop'), errors);
   });
 }
+
+test('a shop report with an invented top-level key is refused', () => {
+  assert.deepEqual(validate(shopReport((r) => { r.summary = 'All good.'; }), 'shop'), ['/ must NOT have additional properties: summary']);
+});
+
+test('a shop report that found no store holds only noStore, with no journey', (t) => {
+  const noStore = (edit = () => {}) => shopReport((r) => {
+    r.shop = { noStore: 'Header, footer, /shop/, /cart/ and /checkout/: no product links or store markup.' };
+    r.visitedPages = ['https://example.com/'];
+    delete r.explorationPass;
+    edit(r);
+  });
+  assert.deepEqual(validate(noStore(), 'shop'), []);
+  const { status, output, reportsDir } = run(t, 'report.json', noStore(), { generatorFlags: ['--shop'] });
+  assert.equal(status, 0, output);
+  assert.match(fs.readFileSync(path.join(reportsDir, fs.readdirSync(reportsDir).find((file) => file.endsWith('.html'))), 'utf8'), /<h2>No store found<\/h2>\s*<p>Header, footer/);
+  assert.deepEqual(validate(noStore((r) => { r.shop.platform = 'woocommerce'; }), 'shop'), ['/shop must NOT have more than 1 properties', '/shop must match "then" schema']);
+  assert.deepEqual(validate(noStore((r) => {
+    r.explorationPass = shopReport().explorationPass;
+    r.issues.high = [{ category: 'Cart', issue: 'x', impact: 'y', device: 'both', pages: ['https://example.com/'] }];
+  }), 'shop'), ['/explorationPass boolean schema is false', '/issues/high must NOT have more than 0 items', '/ must match "then" schema']);
+  assert.deepEqual(validate(shopReport((r) => { delete r.explorationPass; r.visitedPages.length = 1; }), 'shop'), [
+    "/ must have required property 'explorationPass'",
+    '/visitedPages must NOT have fewer than 4 items',
+    '/ must match "else" schema',
+  ]);
+});
+
+test('a fixAt that isn\'t a file names no path or line', () => {
+  for (const type of ['shop', 'functional']) {
+    const report = type === 'shop' ? shopReport() : { ...structuredClone(plainReport), environment: 'production', visitedPages: ['https://example.com/'] };
+    report.issues.high = [{ ...(type === 'shop' ? { category: 'Cart' } : { category: 'Content', fix: 'c' }), issue: 'a', impact: 'b', device: 'both', pages: ['https://example.com/'], fixAt: { kind: 'plugin', path: 'made/up.php', line: 4, detail: 'x' } }];
+    assert.deepEqual(validate(report, type), ['/issues/high/0/fixAt/path boolean schema is false', '/issues/high/0/fixAt/line boolean schema is false', '/issues/high/0/fixAt must match "else" schema'], type);
+  }
+});
+
+test('a shop report holding ordersBlocked without a page capture is refused', (t) => {
+  const { status, output } = run(t, 'report.json', shopReport((r) => { r.ordersBlocked = 0; }), { generatorFlags: ['--shop'] });
+
+  assert.notEqual(status, 0, output);
+  assert.match(output, /ordersBlocked came without a page capture/);
+});
 
 test('a const mismatch names the expected value', () => {
   const issue = { criterion: 'technicalHealth', signal: 'organizationSchema', issue: 'Gap.', impact: 'Cost.', effort: 'low' };

@@ -480,6 +480,131 @@
     };
   };
 
+  const words = (element) => element?.textContent.replace(/\s+/g, ' ').trim() ?? '';
+  const displayed = (element) => {
+    if (getComputedStyle(element).visibility !== 'visible') return false;
+    for (let item = element; item; item = item.parentElement) if (getComputedStyle(item).display === 'none') return false;
+    return true;
+  };
+
+  const MONEY = '.woocommerce-Price-amount, .wc-block-formatted-money-amount';
+  // ponytail: without wcSettings, a separator before exactly three digits reads as thousands, so a three-decimal currency (KWD) is misread on a classic-only page.
+  const amountOf = (text) => {
+    // Take only the numeric span so periods in currency abbreviations (Rs., kr.) aren't read as decimals.
+    const digits = (/\d(?:[\d.,\s'\u2019]*\d)?/.exec(text)?.[0] ?? '').replace(/[^\d.,]/g, '');
+    if (!digits) return null;
+    const decimal = window.wcSettings?.currency?.decimalSeparator
+      ?? (/[.,](\d+)$/.exec(digits)?.[1].length === 3 ? null : digits.match(/[.,]/g)?.at(-1));
+    const at = decimal ? digits.lastIndexOf(decimal) : -1;
+    const [whole, fraction] = at < 0 ? [digits, ''] : [digits.slice(0, at), digits.slice(at + 1)];
+    const value = Number(`${whole.replace(/[.,]/g, '')}.${fraction || 0}`);
+    return Number.isFinite(value) ? value : null;
+  };
+  // Only WooCommerce's own money markup is read, since a cell's other text holds numbers too (a delivery time, an address). Of a shipping list, the chosen method's; never a struck regular price.
+  const amount = (cell) => {
+    if (!cell) return null;
+    // A list with no method chosen has no amount yet: any one of its prices would be a guess.
+    const chosen = cell.querySelector('input[type="radio"]') ? cell.querySelector('input[type="radio"]:checked')?.closest('li') : cell;
+    const copy = (chosen ?? cell).cloneNode(true);
+    copy.querySelectorAll('del, select, .screen-reader-text').forEach((element) => element.remove());
+    const money = chosen && (copy.matches(MONEY) ? copy : copy.querySelector(MONEY));
+    const value = money && amountOf(words(money));
+    // A classic discount puts its minus sign just before the amount's markup, possibly outside a wrapper tag, with no other label text before it.
+    let before = '';
+    for (let node = money; node && node !== copy; node = node.parentNode) {
+      for (let prev = node.previousSibling; prev; prev = prev.previousSibling) before = (prev.textContent ?? '') + before;
+    }
+    const negative = money && (/^\D*[-−–]/.test(words(money)) || /^\s*[-−–]\s*$/.test(before));
+    // Text in sibling elements, like a "You saved" note under the total, would otherwise run into the amount.
+    copy.querySelectorAll('p, div, br, li, dt, dd').forEach((element) => { element.before(' '); element.after(' '); });
+    return { text: clip(words(copy), 80), value: value == null ? null : negative ? -value : value };
+  };
+  const quantityOf = (cell) => {
+    const input = cell?.querySelector('input.qty, input[name$="[qty]"], input.wc-block-components-quantity-selector__input');
+    const read = input ? input.value : words(cell?.querySelector('[aria-hidden="true"]') ?? cell);
+    const digits = /\d+/.exec(read);
+    return digits ? Number(digits[0]) : null;
+  };
+  // A theme's extra copy in the name cell (a savings note, an upsell) stays out when the product's own link is there.
+  const nameOf = (cell) => {
+    const own = cell?.cloneNode(true);
+    own?.querySelectorAll('.remove').forEach((element) => element.remove());
+    // A classic order review's name is plain text, so a link in a note or the item meta below it isn't the product's.
+    const link = [...(own?.querySelectorAll('a') ?? [])].find((element) => words(element) && !element.closest('dl.variation, .wc-item-meta'));
+    const named = link && words(own).startsWith(words(link)) ? link : null;
+    const copy = own && document.createElement('div');
+    for (const part of named ? [named, ...own.querySelectorAll('dl.variation, .wc-item-meta')] : own ? [own] : []) copy.append(part.cloneNode(true));
+    copy?.querySelectorAll('.product-quantity, .screen-reader-text').forEach((element) => element.remove());
+    // A variation's <dt> and <dd> sit side by side, so their text would run together.
+    copy?.querySelectorAll('*').forEach((element) => element.append(' '));
+    return clip(words(copy), 120);
+  };
+  const pair = (label, value) => ({ label: clip(words(label), 60), ...amount(value) });
+
+  // The cart or order review in the page's own markup, read from the surface's root so a mini-cart elsewhere on the page stays out.
+  const cartOf = (surface, implementation) => {
+    const blocksRoot = document.querySelector(surface === 'cart' ? '.wp-block-woocommerce-cart, .wc-block-cart' : '.wp-block-woocommerce-checkout, .wc-block-checkout');
+    if (implementation === 'blocks') {
+      // A variation's attributes sit beside the name, not in it, and the short description beside them stays out.
+      const blocksName = (row) => clip([row.querySelector('.wc-block-components-product-name'), ...row.querySelectorAll('.wc-block-components-product-details')].map(nameOf).filter(Boolean).join(' '), 120);
+      const blocksLine = surface === 'cart'
+        ? (row) => ({ name: blocksName(row), quantity: quantityOf(row.querySelector('.wc-block-cart-item__quantity')), price: amount(row.querySelector('.wc-block-cart-item__prices .wc-block-components-product-price__value')), total: amount(row.querySelector('.wc-block-cart-item__total .wc-block-components-product-price__value')) })
+        : (row) => ({ name: blocksName(row), quantity: quantityOf(row.querySelector('.wc-block-components-order-summary-item__quantity')), price: amount(row.querySelector('.wc-block-components-order-summary-item__individual-price')), total: amount(row.querySelector('.wc-block-components-order-summary-item__total-price .wc-block-components-product-price__value')) });
+      return {
+        lines: [...blocksRoot.querySelectorAll(surface === 'cart' ? '.wc-block-cart-items__row' : '.wc-block-components-order-summary-item')].map(blocksLine),
+        totals: [...blocksRoot.querySelectorAll('.wc-block-components-totals-item')]
+          .filter((item) => item.querySelector('.wc-block-components-totals-item__label') && item.querySelector('.wc-block-components-totals-item__value'))
+          .map((item) => pair(item.querySelector('.wc-block-components-totals-item__label'), item.querySelector('.wc-block-components-totals-item__value'))),
+      };
+    }
+    const [rows, totals] = surface === 'cart'
+      ? ['form.woocommerce-cart-form tr.cart_item', '.cart_totals tr']
+      : ['.woocommerce-checkout-review-order-table tbody tr.cart_item', '#order_review tr:not(.cart_item)'];
+    return {
+      lines: [...document.querySelectorAll(rows)].map((row) => ({ name: nameOf(row.querySelector('.product-name')), quantity: quantityOf(row.querySelector('.product-quantity')), price: amount(row.querySelector('td.product-price')), total: amount(row.querySelector('.product-subtotal, .product-total')) })),
+      totals: [...document.querySelectorAll(totals)].filter((row) => !row.closest('#payment') && row.querySelector('th') && row.querySelector('td')).map((row) => pair(row.querySelector('th'), row.querySelector('td'))),
+    };
+  };
+
+  const NOTICES = '.woocommerce-message, .woocommerce-error, .woocommerce-info, .wc-block-components-notice-banner, .woocommerce-notices-wrapper, [role="alert"], [role="status"]';
+  const MAX_NOTICES = 10;
+  // WooCommerce's own live regions that aren't notices: the chosen variation's price and stock, the result count, the cleared-selection message.
+  const NOT_NOTICES = '.single_variation, .woocommerce-result-count, .reset_variations_alert';
+  // Classic and blocks notices are mixed freely, so both families are read on every store; a wrapper's text is its notices', so only the innermost counts.
+  const notices = () => {
+    const found = [...document.querySelectorAll(NOTICES)].filter((element) => !element.matches(NOT_NOTICES) && displayed(element) && words(element));
+    const innermost = found.filter((element) => !found.some((other) => other !== element && element.contains(other)));
+    return [...new Set(innermost.map((element) => clip(words(element), 200)).filter(Boolean))].slice(0, MAX_NOTICES);
+  };
+
+  // What WooCommerce says this page is, rather than what it looks like.
+  const shopState = () => {
+    const body = document.body?.classList;
+    const surface = body?.contains('woocommerce-checkout') ? 'checkout'
+      : body?.contains('woocommerce-cart') ? 'cart'
+        : body?.contains('single-product') ? 'product'
+          : ['post-type-archive-product', 'woocommerce-shop', 'tax-product_cat', 'tax-product_tag'].some((name) => body?.contains(name)) ? 'catalog' : null;
+    const classic = { cart: 'form.woocommerce-cart-form', checkout: 'form.checkout, form.woocommerce-checkout' }[surface];
+    const blocks = { cart: '.wp-block-woocommerce-cart, .wc-block-cart', checkout: '.wp-block-woocommerce-checkout, .wc-block-checkout' }[surface];
+    const implementation = classic && document.querySelector(classic) ? 'classic'
+      : blocks && document.querySelector(blocks) ? 'blocks'
+        : surface === 'cart' && document.querySelector('.wc-empty-cart-message, .cart-empty') ? 'classic' : null;
+    // A block theme puts the product's classes on <body>, a classic template on #product-<id>; a product card in a loop has neither.
+    const typed = surface === 'product' && document.querySelector('body[class*="product-type-"], [id^="product-"][class*="product-type-"]');
+    return {
+      url: location.href,
+      surface,
+      implementation,
+      productType: typed ? /\bproduct-type-([\w-]+)/.exec(typed.className)?.[1] ?? null : null,
+      notices: notices(),
+      // blockUI can leave a hidden overlay in the page, and a cached page can carry one in its HTML. A blocks cart or checkout reads as empty until React mounts it and drops is-loading.
+      busy: [...document.querySelectorAll('.blockUI.blockOverlay, .wc-block-components-loading-mask, .wc-block-cart-item__total-skeleton, .wp-block-woocommerce-cart.is-loading, .wp-block-woocommerce-checkout.is-loading, .add_to_cart_button.loading, .single_add_to_cart_button.loading')].some(displayed),
+      // Names only: the cookies an add to cart sets, which most page caches bypass on. WooCommerce's session cookie is HttpOnly, so page JavaScript never sees it.
+      cartCookies: document.cookie.split(';').map((cookie) => cookie.split('=')[0].trim()).filter((name) => /^(woocommerce_items_in_cart|woocommerce_cart_hash|wp_woocommerce_session_)/.test(name)),
+      cart: implementation ? cartOf(surface, implementation) : null,
+    };
+  };
+
   // Playwright serializes an unawaited Promise as its own properties, so one left inside a returned object says so instead of reading as `{}`.
   // Its rejection is marked handled, or the page would log it as the site's error; an await still gets it.
   const noted = (call, fn) => (...args) => {
@@ -488,5 +613,5 @@
     return Object.assign(promise, { notAwaited: `This is a Promise: inside an async function write \`await __kosh.${call}\`, or call it on its own.` });
   };
 
-  Object.defineProperty(window, '__kosh', { value: Object.freeze({ gate, staticHtml: noted('staticHtml(url)', staticHtml), imageSize: noted('imageSize(url)', imageSize), images, contrast: noted('contrast()', contrast), page: noted('page()', page) }) });
+  Object.defineProperty(window, '__kosh', { value: Object.freeze({ gate, staticHtml: noted('staticHtml(url)', staticHtml), imageSize: noted('imageSize(url)', imageSize), images, contrast: noted('contrast()', contrast), page: noted('page()', page), shop: Object.freeze({ state: shopState }) }) });
 })();

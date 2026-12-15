@@ -13,7 +13,7 @@ const MULTI_LINE = {
   'aeo/SKILL.md': 33,
   'aeo/references/faq-detection.md': 1,
   'functional-design/SKILL.md': 0,
-  'shop/SKILL.md': 3,
+  'shop/SKILL.md': 0,
 };
 
 let found = 0;

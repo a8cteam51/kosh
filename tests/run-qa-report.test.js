@@ -220,6 +220,63 @@ for (const type of ['shop', 'accessibility', 'aeo']) {
   });
 }
 
+const shopReport = (edit = () => {}) => report((r) => {
+  Object.assign(r, {
+    testMethodology: 'Guest journey.',
+    visitedPages: ['https://example.com/', 'https://example.com/shop/', 'https://example.com/cart/', 'https://example.com/checkout/'],
+    shop: {
+      platform: 'woocommerce',
+      shopUrl: 'https://example.com/shop/',
+      cartUrl: 'https://example.com/cart/',
+      checkoutUrl: 'https://example.com/checkout/',
+      implementation: { cart: 'classic', checkout: 'classic' },
+      productsTested: [{ url: 'https://example.com/product/a/', name: 'A', type: 'simple' }, { url: 'https://example.com/product/b/', name: 'B', type: 'subscription' }],
+      cartOperations: { quantityUpdated: true, itemRemoved: true, totalsVerified: true },
+      cacheBoundary: { outcome: 'same', detail: 'Unchanged.' },
+      checkoutStop: 'Stopped at the payment step.',
+    },
+    explorationPass: ['Catalog', 'Cart', 'Checkout'].map((area) => ({ check: area, outcome: 'no-issue', detail: 'Checked.' })),
+  });
+  r.issues.high = [{ category: 'Cart', issue: 'x', impact: 'y', device: 'both', pages: ['https://example.com/cart/'] }];
+  edit(r);
+});
+
+test('a shop report counts the orders the checkout wall blocked, numbers its findings and has their fixAt checked', (t) => {
+  const box = sandbox(t);
+  writeCapture(box, SESSION, [...CAPTURE, { type: 'blocked', browser: 'run', url: 'https://example.com/?wc-ajax=checkout' }, { type: 'blocked', browser: 'earlier', url: 'https://example.com/?wc-ajax=checkout' }, { type: 'blocked', browser: 'run', url: 'https://other.example/?wc-ajax=checkout' }]);
+
+  const { status, output } = run(box, WRAPPER, [write(box, 'kosh-reports/data/qa-report-shop.json', shopReport((r) => { r.ordersBlocked = 7; }))]);
+
+  assert.equal(status, 0, output);
+  assert.match(output, /Checkout wall: blocked 1 order-placing request\b/);
+  const saved = JSON.parse(fs.readFileSync(path.join(box.reportsDir, 'data', 'archive', archived(box).find((name) => name.endsWith('.json'))), 'utf8'));
+  assert.equal(saved.ordersBlocked, 1);
+  assert.deepEqual(saved.issues.high.map((finding) => finding.id), ['F-01']);
+  assert.match(fs.readFileSync(path.join(box.reportsDir, fs.readdirSync(box.reportsDir).find((file) => file.endsWith('.html'))), 'utf8'), /blocked 1 order-placing request/);
+
+  const refusal = sandbox(t);
+  writeCapture(refusal, SESSION);
+  const bad = run(refusal, WRAPPER, [write(refusal, 'kosh-reports/data/qa-report-shop.json', shopReport((r) => { r.issues.high[0].fixAt = { kind: 'file', path: 'not-here.php', detail: 'x' }; }))]);
+  assert.notEqual(bad.status, 0, bad.output);
+  assert.match(bad.output, /F-01: no file at not-here\.php/);
+});
+
+test('correcting a shop report restores ordersBlocked and renumbers its findings', (t) => {
+  const box = sandbox(t);
+  writeCapture(box, SESSION, [...CAPTURE, { type: 'blocked', browser: 'run', url: 'https://example.com/?wc-ajax=checkout' }]);
+  assert.equal(run(box, WRAPPER, [write(box, 'kosh-reports/data/qa-report-shop.json', shopReport())]).status, 0);
+  const archivedShop = () => path.join(box.reportsDir, 'data', 'archive', archived(box).find((name) => name.endsWith('.json') && !/T\d\d-\d\d-\d\dZ/.test(name)));
+  const copy = JSON.parse(fs.readFileSync(archivedShop(), 'utf8'));
+
+  const { status, output } = run(box, WRAPPER, [write(box, 'kosh-reports/data/qa-report-shop.json', { ...copy, ordersBlocked: 0, issues: { ...copy.issues, high: [{ ...copy.issues.high[0], id: 'F-09' }, { ...copy.issues.high[0], issue: 'added' }] } })]);
+
+  assert.equal(status, 0, output);
+  assert.match(output, /Restored from the archived report, not this copy: ordersBlocked/);
+  const corrected = JSON.parse(fs.readFileSync(archivedShop(), 'utf8'));
+  assert.equal(corrected.ordersBlocked, 1);
+  assert.deepEqual(corrected.issues.high.map((finding) => finding.id), ['F-01', 'F-02']);
+});
+
 test("a run whose capture has no visits on the report's host renders, but warns that it carries no heldTo", (t) => {
   const box = sandbox(t);
   writeCapture(box, SESSION, [{ type: 'visit', visit: 'a-1', browser: 'run', url: 'https://other.example.org/' }, { type: 'wall', browser: 'run', host: 'other.example.org' }]);

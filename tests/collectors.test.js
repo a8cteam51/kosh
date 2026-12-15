@@ -10,8 +10,8 @@ const SOURCE = fs.readFileSync(path.join(__dirname, '../collectors/kosh.js'), 'u
 const withInnerText = (window) => Object.defineProperty(window.HTMLElement.prototype, 'innerText', { get() { return this.textContent; }, configurable: true });
 
 // A page at `url` with kosh.js evaluated in it, as --init-script does.
-const page = (url, { bodyClass = '', title = 'Example Site' } = {}) => {
-  const { window } = new JSDOM(`<!doctype html><title>${title}</title><body class="${bodyClass}"></body>`, { url, runScripts: 'outside-only' });
+const page = (url, { bodyClass = '', title = 'Example Site', html = '' } = {}) => {
+  const { window } = new JSDOM(`<!doctype html><title>${title}</title><body class="${bodyClass}">${html}</body>`, { url, runScripts: 'outside-only' });
   window.eval(SOURCE);
   withInnerText(window);
   return window;
@@ -575,4 +575,267 @@ test('page: an unawaited call says so', () => {
   const window = page('https://example.com/');
   window.scrollTo = () => {};
   assert.match(window.__kosh.page().notAwaited, /`await __kosh\.page\(\)`/);
+});
+
+const shop = (bodyClass, html = '', { cookie = '', settings } = {}) => {
+  const window = page('https://example.com/', { bodyClass, html });
+  if (cookie) cookie.split('; ').forEach((pair) => { window.document.cookie = pair; });
+  if (settings) window.wcSettings = settings;
+  return plain(window.__kosh.shop.state());
+};
+
+test('shop.state: names the surface from WooCommerce\'s body classes, and none on an ordinary page', () => {
+  for (const [bodyClass, surface] of [
+    ['woocommerce-shop post-type-archive-product', 'catalog'],
+    ['tax-product_cat', 'catalog'],
+    ['single-product', 'product'],
+    ['woocommerce-cart', 'cart'],
+    ['woocommerce-checkout', 'checkout'],
+    ['page-template-default', null],
+  ]) assert.strictEqual(shop(bodyClass).surface, surface, bodyClass);
+});
+
+test('shop.state: reads the product type off <body> in a block theme and #product-<id> in a classic one, never off a loop card', () => {
+  assert.strictEqual(shop('single-product product-type-variable-subscription purchasable').productType, 'variable-subscription');
+  assert.strictEqual(shop('single-product', '<div id="product-12" class="product type-product product-type-simple"></div><ul class="products"><li class="product product-type-variable"></li></ul>').productType, 'simple');
+  assert.strictEqual(shop('single-product', '<ul class="products"><li class="product product-type-variable"></li></ul>').productType, null);
+  assert.strictEqual(shop('woocommerce-shop', '<div id="product-12" class="product-type-simple"></div>').productType, null);
+});
+
+const CLASSIC_CART = `
+  <div class="woocommerce-notices-wrapper"><div class="woocommerce-message" role="alert">“Mug” has been added to your cart.</div></div>
+  <form class="woocommerce-cart-form"><table>
+    <thead><tr><th class="product-name">Product</th><th class="product-subtotal">Subtotal</th></tr></thead>
+    <tr class="woocommerce-cart-form__cart-item cart_item">
+      <td class="product-name"><a>Mug</a><dl class="variation"><dt>Colour:</dt><dd>Blue</dd></dl></td>
+      <td class="product-price"><del><span class="woocommerce-Price-amount amount">$30.00</span></del> <ins><span class="woocommerce-Price-amount amount">$24.00</span></ins></td>
+      <td class="product-quantity"><input type="number" class="input-text qty" name="cart[a1][qty]" value="2"></td>
+      <td class="product-subtotal"><span class="woocommerce-Price-amount amount">$48.00</span></td>
+    </tr>
+    <tr class="woocommerce-cart-form__cart-item cart_item">
+      <td class="product-name"><a>Poster</a></td>
+      <td class="product-price"><span class="woocommerce-Price-amount amount">$1,200.00</span></td>
+      <td class="product-quantity">1 <input type="hidden" name="cart[b2][qty]" value="1"></td>
+      <td class="product-subtotal"><span class="woocommerce-Price-amount amount">$1,200.00</span></td>
+    </tr>
+  </table></form>
+  <div class="cart_totals"><table>
+    <tr class="cart-subtotal"><th>Subtotal</th><td><span class="woocommerce-Price-amount amount">$1,248.00</span></td></tr>
+    <tr class="cart-discount"><th>Coupon: save10</th><td>-<span class="woocommerce-Price-amount amount">$10.00</span> <a>[Remove]</a></td></tr>
+    <tr class="woocommerce-shipping-totals shipping"><th>Shipping</th><td><ul id="shipping_method">
+      <li><input type="radio" name="shipping_method[0]"><label>Express: <span class="woocommerce-Price-amount amount">$25.00</span></label></li>
+      <li><input type="radio" name="shipping_method[0]" checked><label>Flat rate: <span class="woocommerce-Price-amount amount">$5.00</span></label></li>
+    </ul><form class="woocommerce-shipping-calculator"><select><option>Country 1</option></select></form></td></tr>
+    <tr class="recurring-totals"><th colspan="2">Recurring totals</th></tr>
+    <tr class="order-total"><th>Total</th><td><strong><span class="woocommerce-Price-amount amount">$1,243.00</span></strong> <small class="includes_tax">(includes <span class="woocommerce-Price-amount amount">$207.17</span> VAT)</small></td></tr>
+  </table></div>`;
+
+test('shop.state: a classic cart\'s lines and totals come back as numbers, the sale price and not the struck one, the chosen shipping method, and the total with its tax note', () => {
+  const state = shop('woocommerce-cart', CLASSIC_CART);
+  assert.strictEqual(state.implementation, 'classic');
+  assert.deepStrictEqual(state.cart.lines.map(({ name, quantity, price, total }) => [name, quantity, price.value, total.value]), [
+    ['Mug Colour: Blue', 2, 24, 48],
+    ['Poster', 1, 1200, 1200],
+  ]);
+  assert.deepStrictEqual(state.cart.totals.map(({ label, value }) => [label, value]), [
+    ['Subtotal', 1248], ['Coupon: save10', -10], ['Shipping', 5], ['Total', 1243],
+  ]);
+  assert.strictEqual(state.cart.totals[2].text, 'Flat rate: $5.00');
+  assert.strictEqual(state.cart.totals[3].text, '$1,243.00 (includes $207.17 VAT)');
+  assert.deepStrictEqual(state.notices, ['“Mug” has been added to your cart.']);
+});
+
+test('shop.state: a classic cart line is named by its product link and variation, not the theme\'s extra copy, and a note under the total keeps its space', () => {
+  const state = shop('woocommerce-cart', `<form class="woocommerce-cart-form"><table><tr class="cart_item">
+    <td class="product-name"><a href="/product/plan/">Plan – 6 months</a><p class="note">You're saving 15%! <a href="/product/other/">Add Other</a></p><dl class="variation"><dt>Billing period:</dt><dd>6 months</dd></dl></td>
+    <td class="product-price"><span class="woocommerce-Price-amount amount">$225.00</span> every 180 days</td>
+    <td class="product-subtotal"><span class="woocommerce-Price-amount amount">$598.00</span><p class="saved">You saved $100.00</p></td>
+  </tr></table></form>`);
+  assert.deepStrictEqual(state.cart.lines.map(({ name, price, total }) => [name, price.text, total.text, total.value]), [
+    ['Plan – 6 months Billing period: 6 months', '$225.00 every 180 days', '$598.00 You saved $100.00', 598],
+  ]);
+});
+
+test('shop.state: a classic order review takes the quantity out of the name', () => {
+  const state = shop('woocommerce-checkout', `<form class="checkout woocommerce-checkout"><div id="order_review"><table class="woocommerce-checkout-review-order-table">
+    <tbody><tr class="cart_item"><td class="product-name">Coffee Club – Monthly <strong class="product-quantity">×&nbsp;2</strong></td><td class="product-total"><span class="woocommerce-Price-amount amount">$36.00</span> / month</td></tr></tbody>
+    <tfoot><tr class="order-total"><th>Total</th><td><span class="woocommerce-Price-amount amount">$36.00</span></td></tr></tfoot>
+  </table></div></form>`);
+  assert.strictEqual(state.implementation, 'classic');
+  assert.deepStrictEqual(state.cart.lines, [{ name: 'Coffee Club – Monthly', quantity: 2, price: null, total: { text: '$36.00 / month', value: 36 } }]);
+  assert.deepStrictEqual(state.cart.totals, [{ label: 'Total', text: '$36.00', value: 36 }]);
+});
+
+test('shop.state: a name that isn\'t a link keeps its text when the item meta holds one, and a remove link in the name cell is never the name', () => {
+  const review = shop('woocommerce-checkout', `<form class="checkout woocommerce-checkout"><div id="order_review"><table class="woocommerce-checkout-review-order-table">
+    <tbody><tr class="cart_item"><td class="product-name">Coffee Club <strong class="product-quantity">×&nbsp;1</strong><ul class="wc-item-meta"><li>Gift note: <a href="/gift/">see card</a></li></ul><p class="note">Pairs with <a href="/product/mug/">Mug</a></p></td><td class="product-total"><span class="woocommerce-Price-amount amount">$18.00</span></td></tr></tbody>
+  </table></div></form>`);
+  assert.match(review.cart.lines[0].name, /^Coffee Club Gift note: see card/);
+  const cart = shop('woocommerce-cart', `<form class="woocommerce-cart-form"><table><tr class="cart_item">
+    <td class="product-name"><a href="/cart/?remove_item=1" class="remove">×</a><a href="/product/mug/">Mug</a></td>
+    <td class="product-price"><span class="woocommerce-Price-amount amount">$9.00</span></td>
+  </tr></table></form>`);
+  assert.strictEqual(cart.cart.lines[0].name, 'Mug');
+});
+
+test('shop.state: a blocks checkout reads its order summary in the store\'s locale, and the quantity badge without its screen-reader words', () => {
+  const state = shop('woocommerce-checkout', `<div class="wp-block-woocommerce-checkout wc-block-checkout">
+    <div class="wc-block-components-order-summary-item">
+      <div class="wc-block-components-order-summary-item__quantity"><span aria-hidden="true">2</span><span class="screen-reader-text">2 items</span></div>
+      <div class="wc-block-components-order-summary-item__description"><h3 class="wc-block-components-product-name">Teekanne</h3>
+        <span class="wc-block-formatted-money-amount wc-block-components-formatted-money-amount wc-block-components-product-price__value wc-block-components-order-summary-item__individual-price">617,28&nbsp;€</span></div>
+      <div class="wc-block-components-order-summary-item__total-price"><span class="wc-block-formatted-money-amount wc-block-components-formatted-money-amount wc-block-components-product-price__value">1.234,56&nbsp;€</span><div class="wc-block-components-sale-badge">Spare 10,00&nbsp;€</div></div>
+    </div>
+    <div class="wc-block-components-totals-item"><span class="wc-block-components-totals-item__label">Versand</span><div class="wc-block-components-totals-item__value">Kostenlos</div></div>
+    <div class="wc-block-components-totals-item"><span class="wc-block-components-totals-item__label">Rabatt</span><span class="wc-block-formatted-money-amount wc-block-components-formatted-money-amount wc-block-components-totals-item__value">-5,00&nbsp;€</span></div>
+    <div class="wc-block-components-totals-item wc-block-components-totals-footer-item"><span class="wc-block-components-totals-item__label">Gesamt</span><span class="wc-block-formatted-money-amount wc-block-components-formatted-money-amount wc-block-components-totals-item__value">1.234,56&nbsp;€</span><div class="wc-block-components-totals-item__description">Enthält 197,11 € MwSt.</div></div>
+  </div>`, { settings: { currency: { decimalSeparator: ',' } } });
+  assert.strictEqual(state.implementation, 'blocks');
+  assert.deepStrictEqual(state.cart.lines.map(({ name, quantity, price, total }) => [name, quantity, price.value, total.value]), [['Teekanne', 2, 617.28, 1234.56]]);
+  assert.deepStrictEqual(state.cart.totals.map(({ label, value }) => [label, value]), [['Versand', null], ['Rabatt', -5], ['Gesamt', 1234.56]]);
+});
+
+test('shop.state: a blocks cart reads its quantity input and is busy while a line price is pending', () => {
+  const state = shop('woocommerce-cart', `<div class="wp-block-woocommerce-cart wc-block-cart"><table><tr class="wc-block-cart-items__row">
+    <td class="wc-block-cart-item__product"><a class="wc-block-components-product-name">Apron</a>
+      <div class="wc-block-cart-item__prices"><del class="wc-block-components-product-price__regular">$50.00</del><span class="wc-block-formatted-money-amount wc-block-components-formatted-money-amount wc-block-components-product-price__value">$40.00</span></div>
+      <div class="wc-block-cart-item__quantity"><input class="wc-block-components-quantity-selector__input" value="3"></div></td>
+    <td class="wc-block-cart-item__total"><span><span class="wc-block-cart-item__total-skeleton"></span></span></td>
+  </tr></table></div>`);
+  assert.deepStrictEqual(state.cart.lines, [{ name: 'Apron', quantity: 3, price: { text: '$40.00', value: 40 }, total: null }]);
+  assert.strictEqual(state.busy, true);
+});
+
+test('shop.state: a blocks line is named with its variation, without its short description', () => {
+  const details = '<div class="wc-block-components-product-metadata"><div class="wc-block-components-product-metadata__description"><p>Lorem ipsum.</p></div><ul class="wc-block-components-product-details"><li><span class="wc-block-components-product-details__name">color:</span> <span class="wc-block-components-product-details__value">Red</span></li><li><span class="wc-block-components-product-details__name">Logo:</span> <span class="wc-block-components-product-details__value">No</span></li></ul></div>';
+  const cart = shop('woocommerce-cart', `<div class="wp-block-woocommerce-cart wc-block-cart"><table><tr class="wc-block-cart-items__row">
+    <td class="wc-block-cart-item__product"><a class="wc-block-components-product-name">Hoodie</a>${details}</td>
+  </tr></table></div>`);
+  const checkout = shop('woocommerce-checkout', `<div class="wp-block-woocommerce-checkout wc-block-checkout"><div class="wc-block-components-order-summary-item">
+    <div class="wc-block-components-order-summary-item__description"><h3 class="wc-block-components-product-name">Hoodie</h3>${details}</div>
+  </div></div>`);
+  assert.deepStrictEqual([cart.cart.lines[0].name, checkout.cart.lines[0].name], ['Hoodie color: Red Logo: No', 'Hoodie color: Red Logo: No']);
+});
+
+test('shop.state: busy while the classic blockUI overlay is up', () => {
+  assert.strictEqual(shop('woocommerce-cart', '<div class="blockUI blockOverlay"></div>').busy, true);
+  assert.strictEqual(shop('woocommerce-cart').busy, false);
+  assert.strictEqual(shop('woocommerce-cart', '<div class="blockUI blockOverlay" style="display: none"></div>').busy, false);
+});
+
+test('shop.state: notices from both families, each once, innermost first', () => {
+  const { notices } = shop('woocommerce-cart', `
+    <div class="woocommerce-notices-wrapper"><ul class="woocommerce-error" role="alert"><li>Please enter a postcode.</li></ul><div class="woocommerce-info">Have a coupon?</div></div>
+    <div class="wc-block-components-notice-banner is-success" role="alert"><div class="wc-block-components-notice-banner__content">Apron removed. <a>Undo?</a></div></div>
+    <div role="status"></div>`);
+  assert.deepStrictEqual(notices, ['Please enter a postcode.', 'Have a coupon?', 'Apron removed. Undo?']);
+});
+
+test('shop.state: cart cookies by name only, never their values, and none before an add', () => {
+  assert.deepStrictEqual(shop('woocommerce-shop').cartCookies, []);
+  const state = shop('woocommerce-shop', '', { cookie: 'woocommerce_items_in_cart=1; woocommerce_cart_hash=abc123; _ga=GA1.1; woocommerce_recently_viewed=12' });
+  assert.deepStrictEqual(state.cartCookies, ['woocommerce_items_in_cart', 'woocommerce_cart_hash']);
+  assert.doesNotMatch(JSON.stringify(state), /abc123/);
+});
+
+test('shop.state: amounts in other locales and shapes', () => {
+  const total = (text, settings) => shop('woocommerce-cart', `<div class="cart_totals"><table><tr><th>Total</th><td><span class="woocommerce-Price-amount amount">${text}</span></td></tr></table></div><form class="woocommerce-cart-form"></form>`, { settings }).cart.totals[0].value;
+  assert.strictEqual(total('$1,234'), 1234);
+  assert.strictEqual(total('12,50 €'), 12.5);
+  assert.strictEqual(total('1 234,56 €'), 1234.56);
+  assert.strictEqual(total('CHF 1’234.50'), 1234.5);
+  assert.strictEqual(total('−£3.99'), -3.99);
+  assert.strictEqual(total('1,234', { currency: { decimalSeparator: '.' } }), 1234);
+  assert.strictEqual(total('KD 1.234', { currency: { decimalSeparator: '.' } }), 1.234);
+});
+
+test('shop.state: a theme that moves the order review\'s totals out of its table still has them read, from WooCommerce\'s own wrapper', () => {
+  const state = shop('woocommerce-checkout', `<form class="checkout woocommerce-checkout"><div id="order_review">
+    <div class="woocommerce-checkout-review-order-table"><table><thead><tr><th>Product</th><th>Subtotal</th></tr></thead>
+      <tbody><tr class="cart_item"><td class="product-name">Apron</td><td class="product-total"><span class="woocommerce-Price-amount amount">$40.00</span></td></tr></tbody></table></div>
+    <table class="theme-breakdown"><tr class="order-total"><th>Total</th><td><strong><span class="woocommerce-Price-amount amount">$40.00</span> USD</strong></td></tr></table>
+  </div></form>`);
+  assert.deepStrictEqual(state.cart.totals, [{ label: 'Total', text: '$40.00 USD', value: 40 }]);
+});
+
+test('shop.state: an amount is read from WooCommerce\'s money markup only, never from a delivery time, a method name or an address beside it', () => {
+  const shipping = (td) => shop('woocommerce-cart', `<form class="woocommerce-cart-form"></form><div class="cart_totals"><table><tr><th>Shipping</th><td>${td}</td></tr></table></div>`).cart.totals[0];
+  assert.strictEqual(shipping('<ul id="shipping_method"><li><input type="hidden"><label>UPS Ground (3-5 days): <span class="woocommerce-Price-amount amount">$8.99</span></label></li></ul>').value, 8.99);
+  assert.strictEqual(shipping('<ul id="shipping_method"><li><input type="hidden"><label>Standard - 2nd class: <span class="woocommerce-Price-amount amount">$3.00</span></label></li></ul>').value, 3);
+  assert.deepStrictEqual(shipping('Free shipping <p class="woocommerce-shipping-destination">Shipping to <strong>221B Baker St</strong>.</p>'), { label: 'Shipping', text: 'Free shipping Shipping to 221B Baker St.', value: null });
+  assert.strictEqual(shipping('<ul id="shipping_method"><li><input type="radio" name="shipping_method[0]"><label>Express: <span class="woocommerce-Price-amount amount">$25.00</span></label></li><li><input type="radio" name="shipping_method[0]"><label>Flat rate: <span class="woocommerce-Price-amount amount">$5.00</span></label></li></ul>').value, null);
+});
+
+test('shop.state: an empty live region inside a notice never hides the notice', () => {
+  const { notices } = shop('woocommerce-cart', '<div class="woocommerce-message" role="alert">“Cap” has been added to your cart. <span role="status"></span></div>');
+  assert.deepStrictEqual(notices, ['“Cap” has been added to your cart.']);
+});
+
+test('shop.state: a blocks line keeps every details list, and a classic checkout\'s totals leave out the payment box', () => {
+  const blocks = shop('woocommerce-cart', `<div class="wp-block-woocommerce-cart wc-block-cart"><table><tr class="wc-block-cart-items__row">
+    <td class="wc-block-cart-item__product"><a class="wc-block-components-product-name">Hoodie</a><ul class="wc-block-components-product-details"><li>color: Red</li></ul><ul class="wc-block-components-product-details"><li>Engraving: KAT</li></ul></td>
+  </tr></table></div>`);
+  assert.strictEqual(blocks.cart.lines[0].name, 'Hoodie color: Red Engraving: KAT');
+  const classic = shop('woocommerce-checkout', `<form class="checkout woocommerce-checkout"><div id="order_review"><table class="woocommerce-checkout-review-order-table">
+    <tfoot><tr class="order-total"><th>Total</th><td><span class="woocommerce-Price-amount amount">$36.00</span></td></tr></tfoot></table>
+    <div id="payment"><table><tr><th>Pay in 4</th><td><span class="woocommerce-Price-amount amount">$9.00</span></td></tr></table></div></div></form>`);
+  assert.deepStrictEqual(classic.cart.totals, [{ label: 'Total', text: '$36.00', value: 36 }]);
+});
+
+test('shop.state: busy until React mounts a blocks cart or checkout, which reads as empty till then', () => {
+  assert.strictEqual(shop('woocommerce-cart', '<div class="wp-block-woocommerce-cart alignwide is-loading"><div class="wp-block-woocommerce-filled-cart-block"></div></div>').busy, true);
+  assert.strictEqual(shop('woocommerce-checkout', '<div class="wp-block-woocommerce-checkout alignwide wc-block-checkout is-loading"></div>').busy, true);
+  assert.strictEqual(shop('woocommerce-cart', '<div class="wp-block-woocommerce-cart alignwide"></div>').busy, false);
+});
+
+test('shop.state: not busy over an overlay a hidden parent holds', () => {
+  assert.strictEqual(shop('woocommerce-cart', '<div style="display: none"><div class="blockUI blockOverlay"></div></div>').busy, false);
+});
+
+test('shop.state: notices leave out WooCommerce\'s own live regions that aren\'t notices, and hidden ones, but keep a theme\'s notice that only has a role', () => {
+  const { notices } = shop('single-product', `
+    <form class="variations_form"><div class="reset_variations_alert screen-reader-text" role="alert">Selection cleared</div>
+      <div class="woocommerce-variation single_variation" role="alert"><span class="price">$12</span> In stock</div></form>
+    <p class="woocommerce-result-count" role="status">Showing 1–12 of 30 results</p>
+    <div class="woocommerce-error" style="display: none">Hidden error</div>
+    <div style="display: none"><div role="alert">Hidden by its parent</div></div>
+    <div class="theme-toast" role="alert">Added to your bag</div>`);
+  assert.deepStrictEqual(notices, ['Added to your bag']);
+});
+
+test('shop.state: a quantity of 0 reads as 0, not as unread', () => {
+  const [line] = shop('woocommerce-cart', '<form class="woocommerce-cart-form"><table><tr class="cart_item"><td class="product-quantity"><input class="qty" value="0"></td></tr></table></form>').cart.lines;
+  assert.strictEqual(line.quantity, 0);
+});
+
+test('shop.state: currency abbreviations with periods are not read as decimal points', () => {
+  const total = (text, settings) => shop('woocommerce-cart', `<div class="cart_totals"><table><tr><th>Total</th><td><span class="woocommerce-Price-amount amount">${text}</span></td></tr></table></div><form class="woocommerce-cart-form"></form>`, { settings }).cart.totals[0].value;
+  assert.strictEqual(total('Rs. 50'), 50);
+  assert.strictEqual(total('Rs. 50', { currency: { decimalSeparator: '.' } }), 50);
+  assert.strictEqual(total('50,50 kr.'), 50.5);
+  assert.strictEqual(total('1\u202f234,56 €'), 1234.56);
+});
+
+test('shop.state: hyphenated labels are not negative, and a wrapped minus sign still is', () => {
+  const row = (td) => shop('woocommerce-cart', `<form class="woocommerce-cart-form"></form><div class="cart_totals"><table><tr><th>Row</th><td>${td}</td></tr></table></div>`).cart.totals[0].value;
+  assert.strictEqual(row('<ul id="shipping_method"><li><input type="hidden"><label>Express - <span class="woocommerce-Price-amount amount">$10.00</span></label></li></ul>'), 10);
+  assert.strictEqual(row('-<strong><span class="woocommerce-Price-amount amount">$10.00</span></strong>'), -10);
+});
+
+test('shop.state: an empty classic cart still reads as classic, and blocks totals skip wrapper items without a value', () => {
+  const empty = shop('woocommerce-cart', '<div class="wc-empty-cart-message"><p class="cart-empty woocommerce-info">Your cart is currently empty.</p></div>');
+  assert.strictEqual(empty.implementation, 'classic');
+  assert.deepStrictEqual(empty.cart, { lines: [], totals: [] });
+
+  const blocks = shop('woocommerce-cart', `<div class="wp-block-woocommerce-cart">
+    <div class="wc-block-components-totals-item"><span class="wc-block-components-totals-item__label">Add a coupon</span></div>
+    <div class="wc-block-components-totals-item"><span class="wc-block-components-totals-item__label">Total</span><span class="wc-block-formatted-money-amount wc-block-components-totals-item__value">$24.00</span></div>
+  </div>`);
+  assert.deepStrictEqual(blocks.cart.totals, [{ label: 'Total', text: '$24.00', value: 24 }]);
+});
+
+test('shop.state: busy during an ajax add-to-cart, not over a visibility-hidden overlay, and safe on odd product-type classes', () => {
+  assert.strictEqual(shop('single-product', '<button class="single_add_to_cart_button loading">Add to cart</button>').busy, true);
+  assert.strictEqual(shop('woocommerce-cart', '<div class="blockUI blockOverlay" style="visibility: hidden"></div>').busy, false);
+  assert.strictEqual(shop('single-product custom_product-type-foo').productType, null);
 });
