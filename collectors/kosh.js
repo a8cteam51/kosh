@@ -503,9 +503,11 @@
   // Only WooCommerce's own money markup is read, since a cell's other text holds numbers too (a delivery time, an address). Of a shipping list, the chosen method's; never a struck regular price.
   const amount = (cell) => {
     if (!cell) return null;
-    const copy = (cell.querySelector('input[type="radio"]:checked')?.closest('li') ?? cell).cloneNode(true);
+    // A list with no method chosen has no amount yet: any one of its prices would be a guess.
+    const chosen = cell.querySelector('input[type="radio"]') ? cell.querySelector('input[type="radio"]:checked')?.closest('li') : cell;
+    const copy = (chosen ?? cell).cloneNode(true);
     copy.querySelectorAll('del, select, .screen-reader-text').forEach((element) => element.remove());
-    const money = copy.matches(MONEY) ? copy : copy.querySelector(MONEY);
+    const money = chosen && (copy.matches(MONEY) ? copy : copy.querySelector(MONEY));
     const value = money && amountOf(words(money));
     // A classic discount puts its minus sign just before the amount's markup, possibly outside a wrapper tag, with no other label text before it.
     let before = '';
@@ -544,7 +546,7 @@
     const blocksRoot = document.querySelector(surface === 'cart' ? '.wp-block-woocommerce-cart, .wc-block-cart' : '.wp-block-woocommerce-checkout, .wc-block-checkout');
     if (implementation === 'blocks') {
       // A variation's attributes sit beside the name, not in it, and the short description beside them stays out.
-      const blocksName = (row) => clip([nameOf(row.querySelector('.wc-block-components-product-name')), nameOf(row.querySelector('.wc-block-components-product-details'))].filter(Boolean).join(' '), 120);
+      const blocksName = (row) => clip([row.querySelector('.wc-block-components-product-name'), ...row.querySelectorAll('.wc-block-components-product-details')].map(nameOf).filter(Boolean).join(' '), 120);
       const blocksLine = surface === 'cart'
         ? (row) => ({ name: blocksName(row), quantity: quantityOf(row.querySelector('.wc-block-cart-item__quantity')), price: amount(row.querySelector('.wc-block-cart-item__prices .wc-block-components-product-price__value')), total: amount(row.querySelector('.wc-block-cart-item__total .wc-block-components-product-price__value')) })
         : (row) => ({ name: blocksName(row), quantity: quantityOf(row.querySelector('.wc-block-components-order-summary-item__quantity')), price: amount(row.querySelector('.wc-block-components-order-summary-item__individual-price')), total: amount(row.querySelector('.wc-block-components-order-summary-item__total-price .wc-block-components-product-price__value')) });
@@ -560,7 +562,7 @@
       : ['.woocommerce-checkout-review-order-table tbody tr.cart_item', '#order_review tr:not(.cart_item)'];
     return {
       lines: [...document.querySelectorAll(rows)].map((row) => ({ name: nameOf(row.querySelector('.product-name')), quantity: quantityOf(row.querySelector('.product-quantity')), price: amount(row.querySelector('td.product-price')), total: amount(row.querySelector('.product-subtotal, .product-total')) })),
-      totals: [...document.querySelectorAll(totals)].filter((row) => row.querySelector('th') && row.querySelector('td')).map((row) => pair(row.querySelector('th'), row.querySelector('td'))),
+      totals: [...document.querySelectorAll(totals)].filter((row) => !row.closest('#payment') && row.querySelector('th') && row.querySelector('td')).map((row) => pair(row.querySelector('th'), row.querySelector('td'))),
     };
   };
 
@@ -570,7 +572,7 @@
   const NOT_NOTICES = '.single_variation, .woocommerce-result-count, .reset_variations_alert';
   // Classic and blocks notices are mixed freely, so both families are read on every store; a wrapper's text is its notices', so only the innermost counts.
   const notices = () => {
-    const found = [...document.querySelectorAll(NOTICES)].filter((element) => !element.matches(NOT_NOTICES) && displayed(element));
+    const found = [...document.querySelectorAll(NOTICES)].filter((element) => !element.matches(NOT_NOTICES) && displayed(element) && words(element));
     const innermost = found.filter((element) => !found.some((other) => other !== element && element.contains(other)));
     return [...new Set(innermost.map((element) => clip(words(element), 200)).filter(Boolean))].slice(0, MAX_NOTICES);
   };

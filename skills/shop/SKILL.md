@@ -100,7 +100,7 @@ It returns `surface` (`catalog`, `product`, `cart`, `checkout`, or `null`), `imp
 
 On WooCommerce, a 200 doesn't make a store page; `surface` does. A cart and checkout should have theirs, so a missing one is worth investigating; the catalog often won't, since many stores build a custom page (any page linking to two or more products is the catalog). Because an empty WooCommerce checkout redirects to the cart, confirm `cartUrl`, `checkoutUrl` and each `implementation` (`unknown` where `null`) once items are in the cart, and record where you landed as `shopUrl`.
 
-If you find no catalog, product, cart or checkout, there's no store here: don't invent a journey. Write the report with only `noStore` in `shop` (what you checked, what was there), those pages as `visitedPages` and no findings; render it and suggest the functional-design test. If prices or add to cart require a login, stop and tell the user, since this test is guest-only.
+If you find no catalog, product, cart or checkout, there's no store here: don't invent a journey. Write the report with only `noStore` in `shop` (what you checked, what was there), those pages as `visitedPages` and no findings or `explorationPass`; render it and suggest the functional-design test. If prices or add to cart require a login, stop and tell the user, since this test is guest-only.
 
 ## The journey
 

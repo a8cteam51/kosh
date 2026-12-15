@@ -763,6 +763,23 @@ test('shop.state: an amount is read from WooCommerce\'s money markup only, never
   assert.strictEqual(shipping('<ul id="shipping_method"><li><input type="hidden"><label>UPS Ground (3-5 days): <span class="woocommerce-Price-amount amount">$8.99</span></label></li></ul>').value, 8.99);
   assert.strictEqual(shipping('<ul id="shipping_method"><li><input type="hidden"><label>Standard - 2nd class: <span class="woocommerce-Price-amount amount">$3.00</span></label></li></ul>').value, 3);
   assert.deepStrictEqual(shipping('Free shipping <p class="woocommerce-shipping-destination">Shipping to <strong>221B Baker St</strong>.</p>'), { label: 'Shipping', text: 'Free shipping Shipping to 221B Baker St.', value: null });
+  assert.strictEqual(shipping('<ul id="shipping_method"><li><input type="radio" name="shipping_method[0]"><label>Express: <span class="woocommerce-Price-amount amount">$25.00</span></label></li><li><input type="radio" name="shipping_method[0]"><label>Flat rate: <span class="woocommerce-Price-amount amount">$5.00</span></label></li></ul>').value, null);
+});
+
+test('shop.state: an empty live region inside a notice never hides the notice', () => {
+  const { notices } = shop('woocommerce-cart', '<div class="woocommerce-message" role="alert">“Cap” has been added to your cart. <span role="status"></span></div>');
+  assert.deepStrictEqual(notices, ['“Cap” has been added to your cart.']);
+});
+
+test('shop.state: a blocks line keeps every details list, and a classic checkout\'s totals leave out the payment box', () => {
+  const blocks = shop('woocommerce-cart', `<div class="wp-block-woocommerce-cart wc-block-cart"><table><tr class="wc-block-cart-items__row">
+    <td class="wc-block-cart-item__product"><a class="wc-block-components-product-name">Hoodie</a><ul class="wc-block-components-product-details"><li>color: Red</li></ul><ul class="wc-block-components-product-details"><li>Engraving: KAT</li></ul></td>
+  </tr></table></div>`);
+  assert.strictEqual(blocks.cart.lines[0].name, 'Hoodie color: Red Engraving: KAT');
+  const classic = shop('woocommerce-checkout', `<form class="checkout woocommerce-checkout"><div id="order_review"><table class="woocommerce-checkout-review-order-table">
+    <tfoot><tr class="order-total"><th>Total</th><td><span class="woocommerce-Price-amount amount">$36.00</span></td></tr></tfoot></table>
+    <div id="payment"><table><tr><th>Pay in 4</th><td><span class="woocommerce-Price-amount amount">$9.00</span></td></tr></table></div></div></form>`);
+  assert.deepStrictEqual(classic.cart.totals, [{ label: 'Total', text: '$36.00', value: 36 }]);
 });
 
 test('shop.state: busy until React mounts a blocks cart or checkout, which reads as empty till then', () => {
