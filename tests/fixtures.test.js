@@ -17,6 +17,8 @@ const EXPECTED_ERRORS = {
   'performance-opus-5-run-1.json': [...OLD_SHAPE, '/ must NOT have additional properties: summary'],
   'performance-opus-5-run-3.json': OLD_SHAPE,
   'performance-opus-5-5-run-3.json': OLD_SHAPE,
+  // A shop run from before cacheBoundary was required; it re-renders with --skip-validation.
+  'shop-opus-5-pre-cache-boundary.json': ["/shop must have required property 'cacheBoundary'", '/shop must match "else" schema'],
 };
 
 test('every fixture is checked against a JSON Schema', () => {
