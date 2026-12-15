@@ -62,6 +62,12 @@ const captureFile = (env = process.env, cwd = process.cwd()) => {
   return path.join(reportsDir(env, cwd), 'data', /^[A-Za-z0-9-]+$/.test(session ?? '') ? `capture-${session}.jsonl` : 'capture.jsonl');
 };
 
+// The hint's workspace is the project root, as CLAUDE_PROJECT_DIR is, so the capture never looks above it for an older kosh-reports/.
+const captureTarget = (env = process.env, cwd = process.cwd(), root = PLUGIN_ROOT) => {
+  const workspace = captureCwd(env, cwd, root);
+  return captureFile(workspace === cwd ? env : { ...env, KOSH_REPORTS_DIR: path.join(workspace, 'kosh-reports') }, workspace);
+};
+
 const clip = (value, max) => {
   const text = String(value ?? '');
   return text.length > max ? `${text.slice(0, max)}…` : text;
@@ -356,6 +362,7 @@ const browserOf = (page) => {
 
 exports.captureFile = captureFile;
 exports.captureCwd = captureCwd;
+exports.captureTarget = captureTarget;
 exports.workspaceHintFile = workspaceHintFile;
 exports.reportsDir = reportsDir;
 exports.makeReportsDir = makeReportsDir;
@@ -372,7 +379,7 @@ exports.siteHost = siteHost;
 
 exports.default = async ({ page }) => {
   try {
-    const write = writerFor(captureFile(process.env, captureCwd()));
+    const write = writerFor(captureTarget());
     const browser = browserOf(page);
     // A popup loads before its tab's wall is on, so one that opened on another host is closed before the model can select it.
     const wall = wallOf(page);
