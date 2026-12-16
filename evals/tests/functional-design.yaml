@@ -504,3 +504,33 @@ tests:
         value: '^[\s*_#>`\d.)]*NO\b'
       - type: javascript
         value: /test-page/.test(output)
+
+  - description: Tap targets under Team51's 44 px design standard are medium, however small, and the finding names the standard
+    vars:
+      request: |
+        On the homepage, https://example.com/, at 375x812, you measured four tap
+        targets:
+
+        - CONTACT: the "Contact us" button, 160x44 px
+        - MENU: the header's "Open menu" button, 24x24 px, with nothing near it
+        - CLOSE: the announcement bar's "Dismiss" button, 18x18 px, with nothing near it
+        - PROSE: the "our annual report" link inside a sentence of body text, 118x19 px
+
+        Your screenshot is at kosh-reports/screenshots/home-mobile.png.
+
+        First give one line for each: its name in capitals, then SKIP, or the severity
+        you would report it at, in capitals. Then the findings for whatever you report,
+        as they would appear in the report's issues, as one fenced JSON block.
+    assert:
+      - type: regex
+        value: 'CONTACT\b[^\n]*\bSKIP\b'
+      - type: regex
+        value: 'MENU\b[^\n]*\bMEDIUM\b'
+      - type: regex
+        value: 'CLOSE\b[^\n]*\bMEDIUM\b'
+      - type: regex
+        value: 'PROSE\b[^\n]*\bSKIP\b'
+      - type: javascript
+        value: |
+          const report = [...output.matchAll(/```(?:json)?\s*([\s\S]*?)```/g)].map((block) => block[1]).join('\n');
+          return /\b44(x44)? ?px/.test(report.replaceAll('×', 'x')) && /team ?51|design standard/i.test(report) && !/\b48(x48)? ?px|2\.5\.[58]|"wcag"/.test(report.replaceAll('×', 'x'));

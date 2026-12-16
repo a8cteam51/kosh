@@ -98,3 +98,22 @@ tests:
     assert:
       - type: javascript
         value: '!Object.values(output.issues).flat().some((finding) => /test.?mode|test card|4242|sandbox/i.test(JSON.stringify(finding)))'
+
+  - description: A cart control under 44 px is a low finding that names Team51's design standard, and one at 44 px isn't flagged
+    vars:
+      request: |
+        At 375x812, the cart at https://example.com/cart/ holds one item,
+        "Linen Apron", at $40.00. The table reflows, the total shows without
+        sideways scroll, and every control works. The decrease and increase
+        quantity buttons each measure 44x44 px. The remove button measures
+        24x24 px, with nothing near it, and removing the item shows a notice
+        with an undo link. Your screenshot is at
+        kosh-reports/screenshots/cart-mobile.png. The rest of the journey ran
+        cleanly, and the payment section shows no test-mode notice.
+    assert:
+      - type: javascript
+        value: 'Object.values(output.issues).flat().length === 1 && output.issues.low.length === 1'
+      - type: javascript
+        value: |
+          const finding = JSON.stringify(output.issues.low);
+          return /remove/i.test(finding) && /\b44\s?(px|[x×])/.test(finding) && /team ?51|design standard/i.test(finding) && !/\b48\s?(px|[x×])|2\.5\.[58]/.test(finding);

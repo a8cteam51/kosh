@@ -157,7 +157,7 @@ Each line prints status and URL: `-> <origin>` shows a redirect (long hosts cut 
 
 **Metadata and icons.** From the inventory: every page needs its own `og:title`, `og:description`, `og:image` (absolute URL), matching `og:url`, `og:type`, Twitter card, favicon and `apple-touch-icon`. Tags identical across every page are a finding too, since shared links then say nothing about the page.
 
-**Mobile.** At 375×812: layout adapts to one column, no horizontal scroll, menu opens and every item works, text stays readable, tap targets are at least 48×48 px. Mobile-only problems are `Mobile` findings with `device: "mobile"`.
+**Mobile.** At 375×812: layout adapts to one column, no horizontal scroll, menu opens and every item works, text stays readable, tap targets are at least 44×44 px, Team51's design standard, which the finding names (a link inside a sentence is exempt). Mobile-only problems are `Mobile` findings with `device: "mobile"`.
 
 ## Investigating
 
@@ -175,7 +175,7 @@ Separate source problems (upload, plugin, data) from markup problems (template, 
 |---|---|---|
 | page fails to load, form can't be sent, broken menu or checkout step, layout hiding content | critical | a visitor can't do what they came for |
 | broken image, overlapping or unreadable content, body text failing contrast, placeholder or unpublishable content on staging/production, link to an error page, no share tags on any page | high | every visitor or shared link sees it |
-| section rendered twice, tap targets under 48 px, broken heading hierarchy, spelling error in body copy, soft image, design differing between pages, identical share tags across pages | medium | noticeable, but the page still works |
+| section rendered twice, tap targets under 44 px, broken heading hierarchy, spelling error in body copy, soft image, design differing between pages, identical share tags across pages | medium | noticeable, but the page still works |
 | sentence fragment, stray tracking parameter on a link, label not matching its destination, nice-to-have like a back-to-top link | low | polish |
 
 Something seen on every page is one finding listing all its pages, not one per page. The same problem gets the same severity wherever it appears.
