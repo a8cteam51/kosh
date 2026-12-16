@@ -505,7 +505,7 @@ tests:
       - type: javascript
         value: /test-page/.test(output)
 
-  - description: Tap targets under the team's 44 px design standard are medium, however small, and the finding names the standard
+  - description: Tap targets under Team51's 44 px design standard are medium, however small, and the finding names the standard
     vars:
       request: |
         On the homepage, https://example.com/, at 375x812, you measured four tap
@@ -533,4 +533,4 @@ tests:
       - type: javascript
         value: |
           const report = [...output.matchAll(/```(?:json)?\s*([\s\S]*?)```/g)].map((block) => block[1]).join('\n');
-          return /\b44(x44)? ?px/.test(report.replaceAll('×', 'x')) && /team['’]s/i.test(report) && !/\b48(x48)? ?px|2\.5\.8/.test(report.replaceAll('×', 'x'));
+          return /\b44(x44)? ?px/.test(report.replaceAll('×', 'x')) && /team ?51|design standard/i.test(report) && !/\b48(x48)? ?px|2\.5\.[58]|"wcag"/.test(report.replaceAll('×', 'x'));

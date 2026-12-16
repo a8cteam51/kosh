@@ -157,7 +157,7 @@ Each line prints status and URL: `-> <origin>` shows a redirect (long hosts cut 
 
 **Metadata and icons.** From the inventory: every page needs its own `og:title`, `og:description`, `og:image` (absolute URL), matching `og:url`, `og:type`, Twitter card, favicon and `apple-touch-icon`. Tags identical across every page are a finding too, since shared links then say nothing about the page.
 
-**Mobile.** At 375×812: layout adapts to one column, no horizontal scroll, menu opens and every item works, text stays readable, tap targets are at least 44×44 px, the team's design standard, which the finding names (a link inside a sentence is exempt). Mobile-only problems are `Mobile` findings with `device: "mobile"`.
+**Mobile.** At 375×812: layout adapts to one column, no horizontal scroll, menu opens and every item works, text stays readable, tap targets are at least 44×44 px, Team51's design standard, which the finding names (a link inside a sentence is exempt). Mobile-only problems are `Mobile` findings with `device: "mobile"`.
 
 ## Investigating
 
