@@ -641,7 +641,7 @@ const walledTab = async ({ context = {}, url = 'about:blank', gate = { gate: nul
     },
   });
   context.newCDPSession = async (of) => of.cdp;
-  const page = fakePage({ url, evaluate: async (fn, arg) => (typeof arg === 'string' ? { result: arg.includes('__kosh.gate(') ? gate : 42, isFunction: true } : answer(fn, { documentUrl: url, ...TIMING })) });
+  const page = fakePage({ url, evaluate: async (fn, arg) => (typeof arg === 'string' ? { result: /__kosh\??\.gate(\?\.)?\(/.test(arg) ? gate : 42, isFunction: true } : answer(fn, { documentUrl: url, ...TIMING })) });
   Object.assign(page, { cdp, context: () => context, close: async () => { page.closed = true; } });
   await start(page);
   const browserEvaluate = (code) => page.evaluate(async (expr) => eval(`(${expr})`), code);
@@ -693,12 +693,41 @@ test("the off-host wall stays down until the model's own gate check comes back c
   assert.deepStrictEqual(ofType(box.entries(), 'wall'), []);
 });
 
+test("a gate check the wall couldn't read is refused, so the model runs it again instead of losing the run", async (t) => {
+  const box = sandbox(t);
+  const clear = { gate: null, redirectedTo: null };
+  for (const [code, answered] of [
+    ['() => ({ g: __kosh.gate("https://example.com/"), title: document.title })', { g: clear, title: 'Example' }],
+    ['() => JSON.stringify(__kosh.gate("https://example.com/"))', JSON.stringify(clear)],
+    ['() => { __kosh.gate("https://example.com/"); }', null],
+    ['() => { const url = "https://example.com/"; return __kosh.gate(url); }', clear],
+    ['() => __kosh.gate(location.href)', clear],
+    ['() => __kosh.gate("<the URL you were asked to test>")', clear],
+    ['() => [window.__kosh?.gate?.("https://example.com/")]', [clear]],
+  ]) {
+    const tab = await walledTab({ gate: answered });
+    await navigate(tab.page, 'https://example.com/');
+    await assert.rejects(tab.browserEvaluate(code), /call of its own/, code);
+  }
+  assert.deepStrictEqual(ofType(box.entries(), 'wall'), []);
+});
+
+test('a gate check the wall can read is never refused, however it is written, and neither is code that only names it', async (t) => {
+  const box = sandbox(t);
+  const readable = ['() => { return __kosh.gate("https://example.com/"); }', "async () => await window.__kosh.gate('https://example.com/')", '() => __kosh?.gate("https://example.com/")'];
+  for (const code of [...readable, '() => typeof __kosh.gate']) {
+    const tab = await walledTab();
+    await navigate(tab.page, 'https://example.com/');
+    await tab.browserEvaluate(code);
+  }
+  assert.strictEqual(ofType(box.entries(), 'wall').length, readable.length);
+});
+
 test('a page that answers the gate check clear for a host it was not asked about is not held to', async (t) => {
   const box = sandbox(t);
   const tab = await walledTab();
   await navigate(tab.page, 'https://other.example.net/');
   await tab.browserEvaluate('() => __kosh.gate("https://example.com/")');
-  await tab.browserEvaluate('() => __kosh.gate(location.href)');
   await tab.paused('other', 'https://example.org/');
   assert.deepStrictEqual(tab.answers(), ['other continued']);
   assert.deepStrictEqual(ofType(box.entries(), 'wall'), []);

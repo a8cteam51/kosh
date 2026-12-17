@@ -137,7 +137,7 @@ If you detect signs of a non-production environment that wasn't explicitly speci
 
 ## Reachability gate check
 
-Some WordPress sites are gated and not publicly reachable: the browser loads a coming-soon launchpad, a password prompt, or a private-site notice instead of the real site. Others have moved, and the URL redirects to another host. Testing either produces an empty or misleading report. **After the first navigation to the homepage, before any other step, run this check** with `browser_evaluate`, passing the URL you were asked to test:
+Some WordPress sites are gated and not publicly reachable: the browser loads a coming-soon launchpad, a password prompt, or a private-site notice instead of the real site. Others have moved, and the URL redirects to another host. Testing either produces an empty or misleading report. **After the first navigation to the homepage, before any other step, run this check** as its own `browser_evaluate` call, with the URL you were asked to test:
 
 ```javascript
 () => __kosh.gate("<the URL you were asked to test>")
