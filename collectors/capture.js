@@ -327,12 +327,16 @@ const isReported = (message) => ['error', 'warning'].includes(message.type());
 
 // The off-host wall: after the model's gate check clears (it needs other hosts' redirects and logins until then), the browser and the model's own requests stay on that host.
 const WALL_WAIT_MS = 500;
-// The URL the gate check asked about, if it came back clear; browser_evaluate's wrapper answers { result, isFunction }.
-const clearedGate = (arg, value) => {
+const GATE_CALL = /__kosh\s*\??\.\s*gate\s*(?:\?\.\s*)?\(\s*(?:(["'`])(.*?)\1)?/;
+// Whether code ran a gate check, and one the wall can read: the URL in quotes and the answer as returned; browser_evaluate's wrapper answers { result, isFunction }.
+const gateCheck = (arg, value) => {
+  const call = GATE_CALL.exec(arg);
+  if (!call) return null;
   const answer = value && typeof value === 'object' && 'isFunction' in value ? value.result : value;
-  const asked = /__kosh\s*\.\s*gate\s*\(\s*(["'`])(.*?)\1/.exec(arg)?.[2];
-  return asked && answer?.gate === null && answer?.redirectedTo === null ? asked : null;
+  const readable = isWeb(call[2] ?? '') && answer && typeof answer === 'object' && 'gate' in answer && 'redirectedTo' in answer;
+  return { asked: call[2], readable: Boolean(readable), clear: answer?.gate === null && answer?.redirectedTo === null };
 };
+const UNREADABLE_GATE = 'kosh refused this gate check: it can only read one that is a browser_evaluate call of its own, with the URL written out in it: () => __kosh.gate("<the URL you were asked to test>"). Run it again that way before anything else, or the report will be refused.';
 
 // axe-core is ~580 KB, so it's evaluated into a page only for a contrast check, never through the init script that runs on every page performance times.
 const needsAxe = (arg) => /__kosh\s*\.\s*(?:contrast|page)\b/.test(arg);
@@ -571,8 +575,10 @@ exports.default = async ({ page }) => {
           result = run();
         }
         return Promise.resolve(result).then((value) => {
-          const asked = clearedGate(arg, value);
-          if (asked) safe(holdTo)(page.url(), asked);
+          const check = gateCheck(arg, value);
+          // A clear answer means the page is on the host asked about, so a different one here is a URL built in code, not read from it.
+          if (check && (!check.readable || (check.clear && siteHost(page.url()) !== siteHost(check.asked)))) throw new Error(UNREADABLE_GATE);
+          if (check?.clear) safe(holdTo)(page.url(), check.asked);
           return value;
         });
       };
