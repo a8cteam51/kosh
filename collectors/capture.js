@@ -576,7 +576,8 @@ exports.default = async ({ page }) => {
         }
         return Promise.resolve(result).then((value) => {
           const check = gateCheck(arg, value);
-          if (check && !check.readable) throw new Error(UNREADABLE_GATE);
+          // A clear answer means the page is on the host asked about, so a different one here is a URL built in code, not read from it.
+          if (check && (!check.readable || (check.clear && siteHost(page.url()) !== siteHost(check.asked)))) throw new Error(UNREADABLE_GATE);
           if (check?.clear) safe(holdTo)(page.url(), check.asked);
           return value;
         });

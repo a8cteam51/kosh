@@ -702,6 +702,8 @@ test("a gate check the wall couldn't read is refused, so the model runs it again
     ['() => { __kosh.gate("https://example.com/"); }', null],
     ['() => { const url = "https://example.com/"; return __kosh.gate(url); }', clear],
     ['() => __kosh.gate(location.href)', clear],
+    ['() => __kosh.gate(`https://${location.host}/`)', clear],
+    ['() => __kosh.gate("https://" + location.host)', clear],
     ['() => __kosh.gate("<the URL you were asked to test>")', clear],
     ['() => [window.__kosh?.gate?.("https://example.com/")]', [clear]],
   ]) {
@@ -714,7 +716,7 @@ test("a gate check the wall couldn't read is refused, so the model runs it again
 
 test('a gate check the wall can read is never refused, however it is written, and neither is code that only names it', async (t) => {
   const box = sandbox(t);
-  const readable = ['() => { return __kosh.gate("https://example.com/"); }', "async () => await window.__kosh.gate('https://example.com/')", '() => __kosh?.gate("https://example.com/")'];
+  const readable = ['() => { return __kosh.gate("https://example.com/"); }', "async () => await window.__kosh.gate('https://example.com/')", '() => __kosh?.gate("https://example.com/")', '() => __kosh.gate(`https://example.com/${location.search}`)'];
   for (const code of [...readable, '() => typeof __kosh.gate']) {
     const tab = await walledTab();
     await navigate(tab.page, 'https://example.com/');
@@ -723,11 +725,11 @@ test('a gate check the wall can read is never refused, however it is written, an
   assert.strictEqual(ofType(box.entries(), 'wall').length, readable.length);
 });
 
-test('a page that answers the gate check clear for a host it was not asked about is not held to', async (t) => {
+test('a page that answers the gate check clear for a host it was not asked about is refused, and not held to', async (t) => {
   const box = sandbox(t);
   const tab = await walledTab();
   await navigate(tab.page, 'https://other.example.net/');
-  await tab.browserEvaluate('() => __kosh.gate("https://example.com/")');
+  await assert.rejects(tab.browserEvaluate('() => __kosh.gate("https://example.com/")'), /kosh refused/);
   await tab.paused('other', 'https://example.org/');
   assert.deepStrictEqual(tab.answers(), ['other continued']);
   assert.deepStrictEqual(ofType(box.entries(), 'wall'), []);
